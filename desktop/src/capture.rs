@@ -64,11 +64,7 @@ fn permission() -> Result<()> {
 fn begin(app: &AppHandle) -> Result<()> {
     #[cfg(target_os = "macos")]
     permission()?;
-    let point = app.cursor_position()?;
-    let monitor = app
-        .monitor_from_point(point.x, point.y)?
-        .or(app.primary_monitor()?)
-        .context("No active screen.")?;
+    let monitor = active_monitor(app)?;
     let scale = if cfg!(windows) {
         1.
     } else {
@@ -99,8 +95,16 @@ fn begin(app: &AppHandle) -> Result<()> {
         .visible_on_all_workspaces(true)
         .disable_drag_drop_handler()
         .build()?;
-    window.set_position(*monitor.position())?;
-    window.set_size(*monitor.size())?;
+    #[cfg(windows)]
+    {
+        window.set_position(*monitor.position())?;
+        window.set_size(*monitor.size())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        window.set_position(pos)?;
+        window.set_size(monitor.size().to_logical::<f64>(scale))?;
+    }
     let handle = app.clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
@@ -108,6 +112,20 @@ fn begin(app: &AppHandle) -> Result<()> {
         }
     });
     Ok(())
+}
+
+pub fn active_monitor(app: &AppHandle) -> Result<tauri::Monitor> {
+    let point = app.cursor_position()?;
+    let primary = app.primary_monitor()?.context("No active screen.")?;
+    // On macOS tao returns physical cursor pixels but tests display bounds in points.
+    let scale = if cfg!(windows) {
+        1.
+    } else {
+        primary.scale_factor()
+    };
+    Ok(app
+        .monitor_from_point(point.x / scale, point.y / scale)?
+        .unwrap_or(primary))
 }
 
 #[tauri::command]

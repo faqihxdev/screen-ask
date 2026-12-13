@@ -9,6 +9,8 @@ use tauri::{
 use tauri_plugin_autostart::ManagerExt;
 
 pub struct Controls {
+    pub registered: bool,
+    pub review: MenuItem<Wry>,
     pub connect: MenuItem<Wry>,
     pub open: MenuItem<Wry>,
     login: CheckMenuItem<Wry>,
@@ -57,6 +59,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
     };
     let capture = MenuItem::with_id(app, "capture", label, true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open latest thread", false, None::<&str>)?;
+    let review = MenuItem::with_id(app, "review", "Show notification", false, None::<&str>)?;
     let connect = MenuItem::with_id(app, "connect", "Connect to T3 Code…", true, None::<&str>)?;
     let login = CheckMenuItem::with_id(
         app,
@@ -69,8 +72,15 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Quit ScreenAsk", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let end = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&capture, &open, &sep, &connect, &login, &end, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &capture, &open, &review, &sep, &connect, &login, &end, &quit,
+        ],
+    )?;
     app.manage(Controls {
+        registered,
+        review,
         connect,
         open,
         login,
@@ -80,9 +90,17 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
     } else {
         tauri::image::Image::from_bytes(include_bytes!("../icons/template.png"))?
     };
+    let mut tooltip = if cfg!(windows) {
+        "ScreenAsk — Click to capture".to_string()
+    } else {
+        "ScreenAsk".to_string()
+    };
+    if registered {
+        tooltip.push_str(&format!(" ({SHORTCUT})"));
+    }
     let tray = TrayIconBuilder::new()
         .icon_templated(icon)
-        .tooltip(format!("ScreenAsk   {SHORTCUT}"))
+        .tooltip(tooltip)
         .menu(&menu)
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -91,6 +109,15 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 capture::start(&app);
             }),
             "connect" => delivery::refresh(app, true),
+            "review" => {
+                if !crate::is_active(app)
+                    && let Some(window) = app.get_webview_window("notice")
+                {
+                    let _ = window.set_focus();
+                    let _ = window
+                        .eval("document.querySelector('#action:not([hidden]), .close').focus()");
+                }
+            }
             "open" => {
                 let link = app.state::<State>().latest.lock().unwrap().clone();
                 delivery::open(app, link);

@@ -8,7 +8,7 @@
 <script defer src="common.js"></script>
 <script defer src="capture.js"></script>
 <body>
-<main aria-label="Select part of your screen">
+<main tabindex="-1" aria-label="Select part of your screen">
   <canvas id="screen" aria-hidden="true"></canvas>
   <div id="selection" hidden>
     <canvas id="marks"></canvas>
@@ -22,10 +22,12 @@
   <span class="divider"></span>
   <button id="pen" disabled aria-pressed="false"><svg><path d="m4 15-1 6 6-1L20 9a3.54 3.54 0 0 0-5-5zm9-9 5 5"/></svg>Pen</button>
   <button id="undo" disabled aria-label="Undo pen stroke" title="Undo pen stroke"><svg><path d="M9 5 3 11l6 6m-5-6h11a6 6 0 0 1 6 6v2"/></svg></button>
+  <button id="hide" aria-label="Hide controls (F2 to show)" title="Hide controls · F2 to show"><svg><path d="M3 3l18 18M9 5c6-2 10 2 13 7l-3 4M5 7l-3 5c4 6 9 9 15 6M10 10a3 3 0 0 0 4 4"/></svg></button>
   <span class="divider"></span>
   <button id="close" class="close" aria-label="Cancel capture" title="Cancel capture (Esc)"></button>
 </nav>
 <aside class="panel" id="help">Drag to select <span>or press</span> <kbd>Space</kbd> for full screen</aside>
+<aside id="restore" class="panel" hidden>Press <kbd>F2</kbd> or <kbd>Esc</kbd> to show controls</aside>
 <form class="panel" hidden>
   <textarea rows="1" aria-label="Ask T3 Code" placeholder="Ask T3 about this selection…" spellcheck="true"></textarea>
   <footer>

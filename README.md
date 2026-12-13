@@ -2,10 +2,11 @@
 
 Press **Ctrl + Alt + Space** on Windows or **Control + Option + Space** on macOS. Drag over part of the display under your pointer, or press **Space** to select the display.
 
-- Drag a corner to resize the selection. Drag inside to move it. Choose **Pen** to draw and the curved arrow to undo. Choose **Area** to start a fresh selection.
+- Drag a corner to resize the selection. Drag inside to move it, or outside to select a different area. **Screen** expands to the display and **Area** returns to the previous crop.
+- Choose **Pen** to draw. Use the curved arrow to undo a mark. **F2** hides or restores the controls so you can draw underneath them. **Esc** leaves Pen mode before cancelling the capture.
 - Type a question or dictate into the focused prompt. With Dictate, release Caps Lock and wait for the transcript. **Shift + Enter** inserts a line break.
 - Keep **Scratch** or search for a T3 project. **Enter** sends the selection and starts a new thread using that project's defaults. **Esc** closes the project list or cancels capture.
-- Open a reply from the notification. The tray or menu bar menu also opens the latest thread, refreshes projects and toggles **Start at sign-in**. On Windows, left-click the icon to capture and right-click for the menu.
+- Open a reply from the notification. Choose **Show notification** in the tray or menu bar menu to reach its buttons by keyboard. The menu also opens the latest thread, refreshes projects and toggles **Start at sign-in**. On Windows, left-click the icon to capture and right-click for the menu.
 
 ## Install from source
 

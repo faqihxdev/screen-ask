@@ -47,7 +47,11 @@ pub fn refresh(app: &AppHandle, interactive: bool) {
                                 } else {
                                     "Projects updated"
                                 },
-                                format!("Press {SHORTCUT} to capture."),
+                                if controls.registered {
+                                    format!("Press {SHORTCUT} to capture.")
+                                } else {
+                                    "Choose Capture in the ScreenAsk menu.".to_string()
+                                },
                             ),
                         );
                     }
@@ -106,12 +110,15 @@ pub fn open(app: &AppHandle, link: Option<String>) {
 
 pub fn send(app: &AppHandle, request: Submission, reconnect: bool) {
     worker(app, move |app| {
-        let result = Client::open(reconnect).and_then(|mut c| c.launch(&request));
+        let result = Client::open(reconnect).and_then(|mut c| {
+            if reconnect {
+                app.state::<State>().reconnect.store(false, Relaxed);
+                refresh(&app, false);
+            }
+            c.launch(&request)
+        });
         match result {
             Ok(launch) => {
-                if reconnect {
-                    refresh(&app, false);
-                }
                 *app.state::<State>().latest.lock().unwrap() = launch.link.clone();
                 let _ = app.state::<Controls>().open.set_enabled(true);
                 let target = request.project.as_ref().map_or("Scratch", |p| &p.title);
@@ -128,7 +135,8 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool) {
                 follow(&app, launch);
             }
             Err(err) => {
-                let auth = expired(&err) || reconnect;
+                let auth =
+                    expired(&err) || (reconnect && app.state::<State>().reconnect.load(Relaxed));
                 if auth {
                     app.state::<State>().reconnect.store(true, Relaxed);
                     let _ = app
@@ -144,7 +152,7 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool) {
                     )
                 } else {
                     (
-                        "Delivery unconfirmed",
+                        "Couldn’t confirm T3 received this",
                         "Check T3 Code and try again. Dismiss to discard this selection.",
                         "Retry",
                     )

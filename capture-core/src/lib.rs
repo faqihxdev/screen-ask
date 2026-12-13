@@ -74,7 +74,7 @@ fn mark(map: &mut Pixmap, points: &[[f32; 2]], scale: f32) -> Result<()> {
     }
     let path = path.finish().context("Invalid stroke")?;
     let mut paint = Paint::default();
-    for (color, width) in [(0, 5.), (255, 3.)] {
+    for (color, width) in [(0, 7.), (255, 4.)] {
         paint.set_color_rgba8(color, color, color, 255);
         let pen = Stroke {
             width: width * scale,
@@ -132,8 +132,9 @@ mod tests {
     }
     #[test]
     fn pen_is_crop_relative_and_clipped() {
-        let bytes = render([10, 4, 10, 10], vec![vec![[-5., 4.], [18., 4.]]]).unwrap();
-        assert_eq!(&bytes[160..164], &[255; 4]);
+        let bytes = render([10, 4, 10, 10], vec![vec![[-5., 5.], [18., 5.]]]).unwrap();
+        assert_eq!(&bytes[200..204], &[255; 4]);
+        assert_eq!(&bytes[80..84], &[0, 0, 0, 255]);
         assert_eq!(&bytes[..4], &[106, 1, 2, 255]);
     }
 }

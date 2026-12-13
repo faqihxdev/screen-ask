@@ -6,6 +6,8 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
 const px = value => value + "px";
 let width, height, projects, target = null, active = 0;
 let rect, gesture, pen = false, strokes = [], sending = false;
+let ready = false, restoreTimer, press;
+let lastArea = null, inkEditedLast = false;
 const sx = () => width / innerWidth, sy = () => height / innerHeight;
 const whole = () => rect && rect.w === innerWidth && rect.h === innerHeight;
 function bounds() {
@@ -23,32 +25,45 @@ function layout() {
   if (form.hidden) return;
   const fw = form.offsetWidth, fh = form.offsetHeight;
   const left = clamp(x + (w-fw)/2, 12, innerWidth-fw-12);
-  const top = y+h+14+fh <= innerHeight-12 ? y+h+14 :
-    y-fh-14 >= 82 ? y-fh-14 : innerHeight-fh-20;
+  const reserve = Math.max(fh, Math.min(150, innerHeight*.24)+72);
+  const under = Math.max(84, y+h+14);
+  const top = under+reserve <= innerHeight-12 ? under :
+    y-reserve-14 >= 84 ? y-fh-14 : innerHeight-fh-20;
   Object.assign(form.style, { left:px(left), top:px(top) });
-  const above = top-20, below = innerHeight-top-fh-20, up = above > below;
+  const above = top-$("nav").getBoundingClientRect().bottom-20;
+  const below = innerHeight-top-fh-20, up = above > below;
   picker.style.maxHeight = px(Math.min(344,Math.max(above,below)));
   picker.style.top = up ? "auto" : "calc(100% + 8px)";
   picker.style.bottom = up ? "calc(100% + 8px)" : "auto";
 }
 function tools() {
   $("#pen").disabled = !rect;
-  $("#undo").disabled = !strokes.length;
-  for (const [id, state] of [["area",!pen && !whole()],["full",!pen && whole()],["pen",pen]]) {
+  $("#undo").disabled = !rect || !strokes.length;
+  for (const [id, state] of [["area",!whole()],["full",whole()],["pen",pen]]) {
     $("#"+id).setAttribute("aria-pressed", Boolean(state));
   }
   box.classList.toggle("drawing",pen);
   $("#help").hidden = !!rect;
   box.hidden = form.hidden = !rect;
 }
+function anchorInk(from, to) {
+  const dx = ((from?.x || 0) - (to?.x || 0)) * sx();
+  const dy = ((from?.y || 0) - (to?.y || 0)) * sy();
+  for (const line of strokes) for (const p of line) {
+    p[0] += dx;
+    p[1] += dy;
+  }
+}
 function select(next) {
+  if (!ready) return;
+  anchorInk(rect, next);
   rect = next;
   pen = false;
-  strokes = [];
   marks.width = 0;
+  if (rect && strokes.length) redraw();
   tools();
   layout();
-  if (rect) promptBox.focus();
+  (rect ? promptBox : surface).focus();
 }
 function paint(points) {
   const ctx = marks.getContext("2d");
@@ -57,7 +72,7 @@ function paint(points) {
   ctx.moveTo(...points[0]);
   for (const [x,y] of points.slice(1)) ctx.lineTo(x,y);
   if (points.length === 1) ctx.lineTo(points[0][0]+0.01, points[0][1]);
-  for (const [color,weight] of [["black",5],["white",3]]) {
+  for (const [color,weight] of [["black",7],["white",4]]) {
     ctx.strokeStyle = color;
     ctx.lineWidth = weight*sx();
     ctx.stroke();
@@ -75,8 +90,35 @@ function undo() {
   tools();
   promptBox.focus();
 }
-$("#area").onclick = () => select(null);
-$("#full").onclick = () => select({x:0,y:0,w:innerWidth,h:innerHeight});
+function leavePen() {
+  pen = false;
+  tools();
+  (rect ? promptBox : surface).focus();
+}
+$("#area").onclick = () => whole() ? select(lastArea) : leavePen();
+$("#full").onclick = () => {
+  if (whole()) return leavePen();
+  lastArea = rect;
+  select({x:0,y:0,w:innerWidth,h:innerHeight});
+};
+function toggleControls() {
+  clearTimeout(restoreTimer);
+  const hidden = document.body.classList.toggle("clear");
+  $("#restore").hidden = !hidden;
+  if (hidden) {
+    surface.focus();
+    restoreTimer = setTimeout(() => { $("#restore").hidden = true; }, 1800);
+  } else (rect ? promptBox : surface).focus();
+}
+$("#hide").onclick = toggleControls;
+document.addEventListener("pointerdown", e => { press = e.target.closest("button") ? [e.clientX,e.clientY] : null; }, true);
+document.addEventListener("click", e => {
+  if (e.detail && press && Math.hypot(e.clientX-press[0],e.clientY-press[1]) > 5) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (rect) promptBox.focus();
+  }
+}, true);
 $("#pen").onclick = () => { pen = !pen; tools(); promptBox.focus(); };
 $("#undo").onclick = undo;
 $("#close").onclick = () => invoke("cancel");
@@ -84,12 +126,13 @@ function point(e) {
   return [(e.clientX-rect.x)*sx(), (e.clientY-rect.y)*sy()];
 }
 surface.onpointerdown = e => {
-  if (gesture || e.button !== 0 || !width) return;
+  if (gesture || e.button !== 0 || !ready) return;
+  e.preventDefault();
+  $("#restore").hidden = true;
   if (!picker.hidden) { closePicker(); return; }
   const inside = box.contains(e.target);
   if (pen && !inside) return;
   if (!pen && whole()) return;
-  e.preventDefault();
   surface.setPointerCapture(e.pointerId);
   const edge = e.target.dataset.edge;
   const mode = pen ? "pen" : edge ? "resize" : inside ? "move" : "new";
@@ -103,7 +146,11 @@ surface.onpointerdown = e => {
     strokes.push([point(e)]);
     paint(strokes.at(-1));
   } else {
-    if (mode === "new") select(null);
+    if (mode === "new") {
+      rect = null;
+      box.hidden = true;
+      marks.width = 0;
+    }
     form.hidden = $("#help").hidden = true;
   }
 };
@@ -125,21 +172,28 @@ surface.onpointermove = e => {
   }
   if (!pen) layout();
 };
+function abortGesture() {
+  const {mode,old,id} = gesture;
+  gesture = null;
+  if (mode === "pen") strokes.pop();
+  rect = old;
+  if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
+  if (rect) redraw();
+  layout();
+  leavePen();
+}
+surface.onpointercancel = () => { if (gesture) abortGesture(); };
 surface.onlostpointercapture = e => {
   if (!gesture || gesture.id !== e.pointerId) return;
   const {mode,old} = gesture;
   gesture = null;
-  if (!rect || rect.w < 4 || rect.h < 4) rect = mode === "resize" ? old : null;
-  if (mode === "resize" && strokes.length) {
-    for (const line of strokes) for (const p of line) {
-      p[0] += (old.x-rect.x)*sx();
-      p[1] += (old.y-rect.y)*sy();
-    }
-  }
+  if (!rect || rect.w < 4 || rect.h < 4) rect = old;
+  if (mode === "pen") inkEditedLast = true;
+  if (mode === "resize" || mode === "new") anchorInk(old,rect);
   if (rect && strokes.length) redraw();
   tools();
   layout();
-  if (rect) promptBox.focus();
+  if (rect && !document.body.classList.contains("clear")) promptBox.focus();
 };
 function closePicker() {
   picker.hidden = true;
@@ -192,6 +246,15 @@ document.addEventListener("pointerdown", e => {
 });
 document.onkeydown = e => {
   if (e.isComposing || e.keyCode === 229) return;
+  if (!ready) {
+    if (e.key === "Escape") $("#close").click();
+    return;
+  }
+  if (!gesture && (e.key === "F2" || (e.key === "Escape" && document.body.classList.contains("clear")))) {
+    e.preventDefault();
+    if (!picker.hidden) closePicker();
+    return toggleControls();
+  }
   if (!picker.hidden) {
     if (["ArrowDown","ArrowUp","Enter","Escape","Tab"].includes(e.key)) {
       e.preventDefault();
@@ -201,17 +264,23 @@ document.onkeydown = e => {
     }
     return;
   }
-  if (e.key === "Escape") return $("#close").click();
+  if (e.key === "Escape") {
+    if (e.repeat) return;
+    if (gesture) return abortGesture();
+    return pen ? leavePen() : $("#close").click();
+  }
   if (gesture) return;
   if (!rect && e.code === "Space" && !e.target.closest("button")) {
     e.preventDefault(); $("#full").click();
   } else if (e.target === promptBox && e.key === "Enter" && !e.shiftKey) {
     e.preventDefault(); if (!e.repeat) $("#send").click();
-  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && strokes.length && (!promptBox.value || e.target !== promptBox)) {
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && rect && strokes.length && (inkEditedLast || !promptBox.value || e.target !== promptBox)) {
     e.preventDefault(); undo();
   }
 };
 promptBox.oninput = () => {
+  inkEditedLast = false;
+  $("[role=alert]").hidden = true;
   $("#send").disabled = !promptBox.value.trim() || sending;
   promptBox.style.height = "auto";
   promptBox.style.height = px(promptBox.scrollHeight);
@@ -220,7 +289,8 @@ promptBox.oninput = () => {
 form.onsubmit = async e => {
   e.preventDefault();
   const message = promptBox.value.trim();
-  if (sending || !message || !rect || gesture) return;
+  if (!ready || sending || !message || !rect || gesture) return;
+  $("[role=alert]").hidden = true;
   sending = $("#send").disabled = true;
   try {
     await invoke("submit", {selection:{rect:bounds(),strokes,scale:sx()},message,project:target});
@@ -228,7 +298,9 @@ form.onsubmit = async e => {
     sending = $("#send").disabled = false;
     const alert = $("[role=alert]");
     alert.hidden = false;
-    alert.textContent = String(error);
+    alert.textContent = String(error).includes("Refresh projects")
+      ? "Choose another project or refresh projects from the menu."
+      : "Couldn’t send the selection. Try again or capture a new area.";
     layout();
   }
 };
@@ -240,9 +312,12 @@ async function initialize() {
   canvas.height = height;
   const bytes = new Uint8ClampedArray(await invoke("pixels"));
   canvas.getContext("2d",{alpha:false}).putImageData(new ImageData(bytes,width,height),0,0);
+  ready = true;
   await invoke("reveal", {loaded:true});
 }
 initialize().catch(async () => {
+  ready = false;
+  document.querySelectorAll("nav button:not(#close)").forEach(b => b.disabled = true);
   $("#help").textContent = "Couldn’t load this screen. Press Esc and try again.";
   await invoke("reveal", {loaded:false});
 });

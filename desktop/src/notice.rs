@@ -72,9 +72,7 @@ pub fn resume(app: &AppHandle) {
 }
 
 fn create(app: &AppHandle) -> anyhow::Result<()> {
-    let screen = app
-        .primary_monitor()?
-        .ok_or_else(|| anyhow::anyhow!("No display"))?;
+    let screen = crate::capture::active_monitor(app)?;
     let bounds = screen.work_area();
     let scale = screen.scale_factor();
     let width = 400f64.min(f64::from(bounds.size.width) / scale);
@@ -95,7 +93,13 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
         .always_on_top(true)
         .visible(false)
         .build()?;
+    #[cfg(windows)]
     window.set_position(position)?;
+    #[cfg(target_os = "macos")]
+    window.set_position(position.to_logical::<f64>(scale))?;
+    if let Some(controls) = app.try_state::<crate::menu::Controls>() {
+        let _ = controls.review.set_enabled(true);
+    }
     Ok(())
 }
 
@@ -119,6 +123,10 @@ pub async fn resolve(app: AppHandle, window: WebviewWindow, act: bool) {
         return;
     }
     let _ = window.destroy();
+    let _ = app
+        .state::<crate::menu::Controls>()
+        .review
+        .set_enabled(false);
     let state = app.state::<State>();
     let current = {
         let mut queue = state.notices.lock().unwrap();
