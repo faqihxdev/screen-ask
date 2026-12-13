@@ -1,0 +1,26 @@
+# ScreenAsk
+
+Press **Ctrl + Alt + Space** anywhere on Windows to ask T3 Code about the screen under your pointer. Drag a rectangle or press **Space** for that monitor. The prompt takes keyboard focus as soon as you finish selecting.
+
+- **Pen** marks up the selection. Draw as many strokes as you need. The curved arrow undoes the last one. Choose **Area** to start a new crop.
+- Type or hold **Caps Lock** with Dictate running. Wait for your transcript to appear. **Shift + Enter** inserts a line break.
+- Choose **Scratch** for a general question or select a T3 project to work in its checkout. **Enter** starts a new thread with approvals required. **Esc** cancels.
+- Click **Open** on a reply notification or right-click the tray icon to open the latest thread. Refresh the project list there after adding a project. Click the tray icon to capture if another app owns the shortcut.
+
+## Installation
+
+Use Windows with the .NET 10 SDK, PowerShell 7 and a running local T3 Code desktop app with image-capable models. Run `pwsh -File ./install.ps1`. Launch ScreenAsk from Start after signing in. Quit from its tray menu before installing an update.
+
+On first use, click **Connect**. ScreenAsk uses the local T3 CLI to create a one-minute pairing code with orchestration read and operate scopes. It exchanges that code for an approval-required MCP session through T3's local OAuth endpoints. The session is encrypted for your Windows account. To revoke access, open Sharing & access in T3 Code. Changes to T3's pairing API may require a ScreenAsk update.
+
+## Privacy
+
+The frozen monitor image stays in memory. Sending uploads a PNG of the selected pixels and pen marks to T3. T3 and its configured provider process the prompt and attachment. ScreenAsk leaves the clipboard alone. Dictate handles its own transcription and pasting. Notification previews contain your prompt and answer. Quitting stops reply checks and leaves launched threads running in T3.
+
+## Verification
+
+Run `pwsh -File ./check.ps1` to build and test offline. In PowerShell, run `. ./sdk.ps1` first for these optional checks:
+
+- `dotnet run --project tests -c Release -- --desktop` checks the monitor dimensions in memory and registers the shortcut briefly. Quit ScreenAsk first.
+- `dotnet run --project tests -c Release -- --probe` pairs if needed, lists projects, uploads a generated PNG and requests its removal.
+- `dotnet run --project tests -c Release -- --live` creates one real Scratch thread with a generated image and verifies the reply. This uses the configured provider.

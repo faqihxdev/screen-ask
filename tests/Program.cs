@@ -1,0 +1,180 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using Button = System.Windows.Controls.Button;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ScreenAsk.Capture;
+using ScreenAsk.Shared;
+using ScreenAsk.T3;
+
+namespace ScreenAsk.Tests;
+
+internal static class Program
+{
+    [STAThread]
+    static void Main(string[] args)
+    {
+        if (args is ["--probe"] or ["--live"]) { Live.Probe(args[0] == "--live").GetAwaiter().GetResult(); return; }
+        if (args is ["--read", var thread, var run]) { Live.Verify(new(thread, run, null)).GetAwaiter().GetResult(); return; }
+        if (args is ["--desktop"])
+        {
+            var frame = Frame.Take();
+            Check(frame.Bounds.Width == frame.Image.PixelWidth && frame.Bounds.Height == frame.Image.PixelHeight, "Active monitor capture size");
+            Console.WriteLine($"Captured in memory only: {frame.Bounds.Size}");
+            using var host = new TrayHost();
+            Check(host.RegisterShortcut(), "Ctrl + Alt + Space registered");
+            return;
+        }
+        Check(Frame.Pixels(new Rect(8, 6, 30, 20), new Size(100, 80), 150, 120) == new Int32Rect(12, 9, 45, 30), "150% DPI crop");
+        Check(Frame.Pixels(new Rect(-4, -3, 40, 50), new Size(32, 16), 64, 32) == new Int32Rect(0, 0, 64, 32), "Clamp to monitor");
+        Check(Frame.Pixels(new Rect(new Point(40, 35), new Point(10, 15)), new Size(100, 100), 125, 125)
+            == new Int32Rect(12, 19, 38, 25), "Reverse selection at 125%");
+        var origin = new Uri("http://127.0.0.1:3773");
+        Check(Mcp.UploadUri(origin, "/files/a").Host == origin.Host, "Local upload");
+        Expect<InvalidDataException>(() => Mcp.UploadUri(origin, "//invalid.example/collect"));
+        Expect<InvalidDataException>(() => Mcp.UploadUri(origin, "http://127.0.0.1:9999/wrong"));
+        Check(TrayHost.ThreadLink("file:///c:/windows") == null, "Reject external command URLs");
+        string path = "af393f1d-bd27-46d0-9c7f-95c87bb66d9b/mcp%3Alaunch%3Aexample";
+        Check(TrayHost.ThreadLink("https://app.t3.codes/threads/" + path)?.AbsoluteUri == "t3code://threads/" + path, "Desktop thread link");
+        Protocol().GetAwaiter().GetResult();
+        TestOverlay(args is ["--render", var file] ? file : null);
+    }
+
+    static void Check(bool actual, string name)
+    {
+        if (!actual) throw new InvalidOperationException("FAILED: " + name);
+        Console.WriteLine("PASS " + name);
+    }
+    static void Expect<T>(Action action) where T : Exception
+    {
+        try { action(); }
+        catch (T) { Console.WriteLine("PASS Rejected unsafe destination"); return; }
+        throw new InvalidOperationException("Unsafe address accepted");
+    }
+
+    private static async Task Protocol()
+    {
+        using var client = new HttpClient(new FakeT3()) { BaseAddress = new Uri("http://localhost") };
+        using var rpc = new Mcp(client);
+        using var threads = new Threads(rpc);
+        var result = await threads.Read(new("thread", "run", null));
+        Check(result == new Update("completed", "Answer"), "Latest assistant answer, ignoring MCP prompts and other runs");
+    }
+
+    private sealed class FakeT3 : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            const string body = """
+                {"jsonrpc":"2.0","id":1,"result":{"structuredContent":{
+                  "recentRuns":[{"runId":"run","status":"completed"}],
+                  "items":[{"type":"user_message","createdBy":"agent","runId":"run","position":0,"text":"Prompt"},
+                           {"type":"assistant_message","runId":"run","position":5,"text":"Answer"},
+                           {"type":"assistant_message","runId":"run","position":1,"text":"Earlier"},
+                           {"type":"assistant_message","runId":"other","position":6,"text":"Other"}]}}}
+                """;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+    }
+
+    private static BitmapSource Sample()
+    {
+        var art = new DrawingVisual();
+        using (var g = art.RenderOpen())
+        {
+            g.DrawRectangle(Brushes.White, null, new Rect(0, 0, 1000, 620));
+            g.DrawRectangle(Brushes.Gainsboro, null, new Rect(0, 0, 1000, 48));
+            void Text(string text, int x, int y, double size)
+            {
+                var label = new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, Brushes.Black, 1);
+                g.DrawText(label, new Point(x, y));
+            }
+            Text("Storefront     /     Orders", 45, 12, 16);
+            Text("Recent orders", 100, 110, 27);
+            for (int i = 0; i < 6; i++)
+            {
+                int top = 186 + i * 60;
+                g.DrawLine(new Pen(Brushes.Silver, 1), new Point(100, top), new Point(900, top));
+                Text("#" + (1456 - i), 105, top + 14, 18);
+                Text(i == 1 ? "Payment failed" : "Paid", 415, top + 14, 18);
+                Text("$" + (96 - 7 * i) + ".00", 790, top + 14, 18);
+            }
+        }
+        var sample = new RenderTargetBitmap(1000, 620, 96, 96, PixelFormats.Pbgra32);
+        sample.Render(art); sample.Freeze(); return sample;
+    }
+
+    private static void TestOverlay(string? output)
+    {
+        var frame = new Frame(Sample(), new System.Drawing.Rectangle(0, 0, 1000, 620));
+        int sent = 0;
+        BitmapSource? attachment = null;
+        var overlay = new Overlay(frame, [Destination.Scratch, new("selected", "Demo")], (target, question, image) =>
+        {
+            sent++; attachment = image;
+            Check(target == Destination.Scratch && question == "Why did this payment fail?", "Default destination and prompt");
+        });
+        var view = overlay.Surface;
+        void Layout()
+        {
+            view.Measure(new Size(1000, 620));
+            view.Arrange(new Rect(0, 0, 1000, 620));
+            view.UpdateLayout();
+        }
+        void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Layout();
+        Click(overlay.Screen);
+        Check(overlay.Editor.IsVisible || overlay.Editor.Visibility == Visibility.Visible, "Full screen opens composer");
+        Check(!overlay.Dispatch.IsEnabled, "Empty prompt blocked");
+        Click(overlay.Area);
+        Check(overlay.Editor.Visibility == Visibility.Collapsed, "Reselect");
+        overlay.Select(new Rect(96, 221, 803, 98));
+        overlay.Prompt.Text = "Why did this payment fail?";
+        Click(overlay.PenTool);
+        overlay.BeginStroke(new Point(397, 252));
+        overlay.Extend(new Point(520, 252));
+        Click(overlay.UndoTool);
+        overlay.BeginStroke(new Point(472, 249));
+        for (int i = 0; i <= 80; i++)
+        {
+            double angle = i * Math.PI / 40 - Math.PI / 2;
+            overlay.Extend(new Point(472 + 87 * Math.Cos(angle), 273 + 24 * Math.Sin(angle)));
+        }
+        Layout();
+        var proof = new RenderTargetBitmap(1000, 620, 96, 96, PixelFormats.Pbgra32);
+        proof.Render(view);
+        if (output != null) File.WriteAllBytes(output, Frame.Encode(proof));
+        using var source = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("ScreenAsk test")
+        { WindowStyle = 0, Width = 1, Height = 1 });
+        var enter = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, source, 0, System.Windows.Input.Key.Enter)
+        { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent, Source = overlay.Prompt };
+        overlay.Prompt.RaiseEvent(enter);
+        Check(sent == 1 && enter.Handled, "Enter launches the thread");
+        Click(overlay.Dispatch);
+        Check(sent == 1 && attachment is { PixelWidth: 803, PixelHeight: 98, IsFrozen: true }, "Single cropped submission");
+        var bytes = Frame.Encode(attachment!);
+        using var stream = new MemoryStream(bytes);
+        var uploaded = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        Check(uploaded.PixelWidth == 803 && uploaded.PixelHeight == 98, "PNG dimensions");
+        var original = frame.Crop(new Rect(96, 221, 803, 98), new Size(1000, 620), new DrawingGroup());
+        static byte[] Pixels(BitmapSource bitmap)
+        {
+            int stride = bitmap.PixelWidth * 4;
+            byte[] data = new byte[stride * bitmap.PixelHeight];
+            bitmap.CopyPixels(data, stride, 0); return data;
+        }
+        var before = Pixels(original);
+        var after = Pixels(attachment!);
+        var differences = Enumerable.Range(0, 803 * 98).Where(i => before[4 * i] != after[4 * i]).ToArray();
+        Check(differences.Length > 100 && differences.All(i => i % 803 is > 280 and < 470), "Markup confined to selected pixels, no chrome");
+    }
+}
