@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -51,10 +52,30 @@ internal static class Program
         Check(TrayHost.ThreadLink("file:///c:/windows") == null, "Reject external command URLs");
         string path = "af393f1d-bd27-46d0-9c7f-95c87bb66d9b/mcp%3Alaunch%3Aexample";
         Check(TrayHost.ThreadLink("https://app.t3.codes/threads/" + path)?.AbsoluteUri == "t3code://threads/" + path, "Desktop thread link");
+        TestTrayMenu();
         TestSignIn();
         Protocol().GetAwaiter().GetResult();
         TestNotice(args is ["--render", var pathToImage] ? pathToImage + ".notice.png" : null);
         TestOverlay(args is ["--render", var file] ? file : null);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetMenuState(TrayMenu menu, TrayCommand command, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern int GetMenuItemCount(TrayMenu menu);
+
+    private static void TestTrayMenu()
+    {
+        TrayMenu.FollowWindowsTheme();
+        using var initial = TrayMenu.Create(ConnectionAction.Connect, true, false, false);
+        using var ready = TrayMenu.Create(ConnectionAction.Refresh, false, true, true);
+        Check(GetMenuItemCount(ready) == 7 && GetMenuState(ready, TrayCommand.Capture, 0) == 0
+            && GetMenuState(ready, TrayCommand.Quit, 0) == 0, "Windows menu has five actions and two separators");
+        Check(GetMenuState(initial, TrayCommand.Startup, 0) == 0 && GetMenuState(ready, TrayCommand.Startup, 0) == 8,
+            "Native check mark follows sign-in preference");
+        foreach (var item in new[] { TrayCommand.Open, TrayCommand.Connection })
+            Check((GetMenuState(initial, item, 0) & 3) != 0 && GetMenuState(ready, item, 0) == 0, $"Native {item} availability");
     }
 
     private static void TestSignIn()

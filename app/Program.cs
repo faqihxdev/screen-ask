@@ -24,6 +24,7 @@ internal static class Program
     {
         using var single = new Mutex(true, @"Local\ScreenAsk.Desktop", out bool first);
         if (!first) return;
+        TrayMenu.FollowWindowsTheme();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using var host = new TrayHost();
         app.Startup += (_, _) => host.Start();
@@ -41,12 +42,10 @@ internal sealed class TrayHost : IDisposable
     private static extern bool DestroyIcon(IntPtr icon);
 
     private readonly HwndSource source = new(new HwndSourceParameters("ScreenAsk hotkey")
-    { ParentWindow = new IntPtr(-3), Width = 0, Height = 0, WindowStyle = 0 });
+    { Width = 0, Height = 0, WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 });
     private readonly Forms.NotifyIcon tray = new();
-    private readonly Forms.ContextMenuStrip menu = new();
     private readonly Icon icon = CreateIcon();
-    private readonly Forms.ToolStripMenuItem open = new("Open latest thread") { Enabled = false };
-    private readonly Forms.ToolStripMenuItem pair = new("Connect to T3 Code");
+    private ConnectionAction connection;
     private readonly SignIn signIn = SignIn.ForCurrentUser();
     private readonly List<Destination> targets = [Destination.Scratch];
     private Overlay? overlay;
@@ -83,33 +82,40 @@ internal sealed class TrayHost : IDisposable
         RegisterShortcut();
         tray.Icon = icon;
         tray.Text = "ScreenAsk  •  Ctrl + Alt + Space";
-        tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Capture(); };
-        menu.Renderer = new DarkMenu();
-        menu.BackColor = Color.Black;
-        menu.ForeColor = Color.White;
-        menu.ShowImageMargin = false;
-        menu.ShowCheckMargin = true;
-        menu.Items.Add("Capture     Ctrl + Alt + Space", null, (_, _) => DeferredCapture());
-        open.Click += (_, _) => OpenThread(latest);
-        menu.Items.Add(open);
-        pair.Click += (_, _) => Refresh(true);
-        menu.Items.Add(pair);
-        var startup = new Forms.ToolStripMenuItem("Start at sign-in");
-        menu.Opening += (_, _) => startup.Checked = signIn.Enabled;
-        startup.Click += (_, _) =>
+        tray.MouseClick += (_, e) =>
         {
-            try { signIn.Toggle(); }
-            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
-            {
-                Notify("Couldn’t change sign-in settings", ex.Message);
-            }
+            if (e.Button == Forms.MouseButtons.Left) Capture();
+            else if (e.Button == Forms.MouseButtons.Right) ShowTrayMenu();
         };
-        menu.Items.Add(startup);
-        menu.Items.Add("Quit ScreenAsk", null, (_, _) => Application.Current.Shutdown());
-        tray.ContextMenuStrip = menu;
         tray.Visible = true;
         if (!registered) Notify("Shortcut unavailable", "Ctrl + Alt + Space is in use. Click the tray icon to capture.");
         Refresh(false);
+    }
+
+    private void ShowTrayMenu()
+    {
+        TrayCommand command;
+        try
+        {
+            using var menu = TrayMenu.Create(connection, refreshing, latest != null, signIn.Enabled);
+            command = menu.Show(source.Handle, Forms.Cursor.Position);
+        }
+        catch (Win32Exception ex) { Notify("Couldn’t open the tray menu", ex.Message); return; }
+
+        switch (command)
+        {
+            case TrayCommand.Capture: DeferredCapture(); break;
+            case TrayCommand.Open: OpenThread(latest); break;
+            case TrayCommand.Connection: Refresh(true); break;
+            case TrayCommand.Startup:
+                try { signIn.Toggle(); }
+                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+                {
+                    Notify("Couldn’t change sign-in settings", ex.Message);
+                }
+                break;
+            case TrayCommand.Quit: Application.Current.Shutdown(); break;
+        }
     }
 
     private async void DeferredCapture()
@@ -132,7 +138,6 @@ internal sealed class TrayHost : IDisposable
     {
         if (refreshing) return;
         refreshing = true;
-        pair.Enabled = false;
         try
         {
             if (!interactive && !Threads.Paired)
@@ -140,19 +145,19 @@ internal sealed class TrayHost : IDisposable
                 ShowPairing();
                 return;
             }
-            using var client = await Threads.Open(interactive && pair.Text != "Refresh projects");
+            using var client = await Threads.Open(interactive && connection != ConnectionAction.Refresh);
             var projects = await client.Projects();
             targets.Clear();
             targets.AddRange(projects);
-            pair.Text = "Refresh projects";
+            connection = ConnectionAction.Refresh;
             if (interactive) Notify("Connected to T3 Code", "Press Ctrl + Alt + Space to capture.");
         }
         catch (Exception ex)
         {
-            if (ex is UnauthorizedAccessException) pair.Text = "Reconnect to T3 Code";
+            if (ex is UnauthorizedAccessException) connection = ConnectionAction.Reconnect;
             Notify("T3 Code unavailable", Friendly(ex), "Try again", () => Refresh(true));
         }
-        finally { refreshing = false; pair.Enabled = true; }
+        finally { refreshing = false; }
     }
 
     private void ShowPairing() => Notify("Connect to T3 Code", "Allow full access and use each project’s default mode.", "Connect", () => Refresh(true));
@@ -197,7 +202,7 @@ internal sealed class TrayHost : IDisposable
         {
             if (ex is UnauthorizedAccessException)
             {
-                pair.Text = "Reconnect to T3 Code";
+                connection = ConnectionAction.Reconnect;
                 Notify("T3 access expired", "Connect again to send this selection.", "Connect and retry", () => Reconnect(request), true);
             }
             else Notify("Couldn’t confirm delivery", Friendly(ex), "Retry", () => _ = Send(request), true);
@@ -206,7 +211,6 @@ internal sealed class TrayHost : IDisposable
 
         var link = ThreadLink(launch.Link);
         latest = link;
-        open.Enabled = link != null;
         Notify("Started in " + request.Target.Title, request.Prompt, "Open", () => OpenThread(link));
         _ = Follow(launch, link);
     }
@@ -216,7 +220,7 @@ internal sealed class TrayHost : IDisposable
         try
         {
             using var client = await Threads.Open(true);
-            pair.Text = "Refresh projects";
+            connection = ConnectionAction.Refresh;
             await Send(request);
         }
         catch (Exception ex) { Notify("Couldn’t reconnect", Friendly(ex), "Retry", () => Reconnect(request), true); }
@@ -286,35 +290,6 @@ internal sealed class TrayHost : IDisposable
         source.Dispose();
         tray.Visible = false;
         tray.Dispose();
-        menu.Dispose();
         icon.Dispose();
-    }
-
-    private sealed class DarkMenu : Forms.ToolStripProfessionalRenderer
-    {
-        protected override void OnRenderImageMargin(Forms.ToolStripRenderEventArgs e)
-        {
-            e.Graphics.FillRectangle(Brushes.Black, e.AffectedBounds);
-        }
-
-        protected override void OnRenderItemCheck(Forms.ToolStripItemImageRenderEventArgs e)
-        {
-            var b = e.ImageRectangle;
-            using var pen = new Pen(Color.White, 2) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            e.Graphics.DrawLines(pen, [new System.Drawing.Point(b.Left + b.Width / 6, b.Top + b.Height / 2),
-                new(b.Left + b.Width * 2 / 5, b.Top + b.Height * 3 / 4),
-                new(b.Left + b.Width * 5 / 6, b.Top + b.Height / 4)]);
-        }
-
-        protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
-        {
-            e.Graphics.FillRectangle(e.Item.Selected ? Brushes.DimGray : Brushes.Black, new Rectangle(System.Drawing.Point.Empty, e.Item.Size));
-        }
-        protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
-        {
-            e.TextColor = e.Item.Enabled ? Color.White : Color.Gray;
-            base.OnRenderItemText(e);
-        }
     }
 }
