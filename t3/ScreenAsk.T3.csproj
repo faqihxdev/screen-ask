@@ -1,9 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <UseWPF>true</UseWPF>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../shared/ScreenAsk.Shared.csproj"/>
-    <InternalsVisibleTo Include="ScreenAsk.Tests"/>
-  </ItemGroup>
-</Project>

@@ -1,37 +1,29 @@
 # ScreenAsk
 
-Press **Ctrl + Alt + Space** anywhere on Windows to ask T3 Code about the screen under your pointer. Drag a rectangle or press **Space** for that monitor. The prompt takes keyboard focus as soon as you finish selecting.
+Press **Ctrl + Alt + Space** on Windows or **Control + Option + Space** on macOS. Drag over part of the display under your pointer, or press **Space** to select the display.
 
-- **Pen** marks up the selection. Draw as many strokes as you need. The curved arrow undoes the last one. Choose **Area** to start a new crop.
-- Type or hold **Caps Lock** with Dictate running. Wait for your transcript to appear. **Shift + Enter** inserts a line break.
-- Choose **Scratch** for a general question or select a T3 project to work in its checkout. **Enter** starts a new thread using the project's default T3 access mode. **Esc** cancels.
-- Click **Open** on a reply notification or right-click the tray icon to open the latest thread. Refresh the project list there after adding a project. Click the tray icon to capture if another app owns the shortcut.
+- Drag a corner to resize the selection. Drag inside to move it. Choose **Pen** to draw and the curved arrow to undo. Choose **Area** to start a fresh selection.
+- Type a question or dictate into the focused prompt. With Dictate, release Caps Lock and wait for the transcript. **Shift + Enter** inserts a line break.
+- Keep **Scratch** or search for a T3 project. **Enter** sends the selection and starts a new thread using that project's defaults. **Esc** closes the project list or cancels capture.
+- Open a reply from the notification. The tray or menu bar menu also opens the latest thread, refreshes projects and toggles **Start at sign-in**. On Windows, left-click the icon to capture and right-click for the menu.
 
-## Installation
+## Install from source
 
-Use Windows with the .NET 10 SDK, PowerShell 7 and a running local T3 Code desktop app with image-capable models. Run `pwsh -File ./install.ps1`. Quit from the tray menu before installing an update.
+Install stable Rust with Clippy and rustfmt, the native build tools for your platform, and the T3 Code desktop app with an image-capable model. Open T3 Code once to install its local CLI. Quit any running copy of ScreenAsk before updating.
 
-Right-click the ScreenAsk tray icon and select **Start at sign-in** to toggle automatic launch for your Windows account. A check mark means the shortcut is in your Startup folder. Quitting ScreenAsk leaves that preference in place. T3 Code must be running to send a capture.
+- **Windows** requires WebView2, Node.js and PowerShell 7. Run `pwsh -File ./install.ps1`. The executable and Start menu shortcut are installed for your account. Existing sign-in shortcuts keep working.
+- **Mac** requires Xcode command line tools. Run `bash desktop/install-mac.sh`. Open ScreenAsk from your Applications folder. Allow Screen Recording on first capture and reopen the app if macOS requests it. The local build uses an ad hoc signature. Updates may require renewed approval.
 
-Click **Connect** to allow full access. In projects that use Full access, the agent can run commands and change files without asking for approval. T3 requires orchestration read and operate permissions plus settings and source control write access for this connection. ScreenAsk exchanges a one-minute local pairing code for an MCP session encrypted for your Windows account. To revoke access, open Sharing & access in T3 Code.
+## Access and privacy
 
-## Privacy
+Choose **Connect to T3 Code** in the menu to allow full access. ScreenAsk pairs through T3’s local CLI and stores the connection using Windows DPAPI or the Mac login Keychain. The T3 connection requests orchestration read and operate, settings write and source control write. A project using Full access can run commands and change files without additional prompts. Revoke access in T3 Code under Sharing & access.
 
-The frozen monitor image stays in memory. Sending uploads a PNG of the selected pixels and pen marks to T3. T3 and its configured provider process the prompt and attachment. ScreenAsk leaves the clipboard alone. Dictate handles its own transcription and pasting. Notification previews contain your prompt and answer. Quitting stops reply checks and leaves launched threads running in T3.
+The frozen display stays in memory. Sending uploads the selected pixels and pen marks as a PNG to local T3 Code. Its configured provider receives your prompt and image. The clipboard is untouched. Notifications preview prompts and answers. A failed delivery stays in memory until you retry, dismiss it or quit. Quitting stops reply checks and leaves launched threads running.
 
-## App icon
+## Development
 
-The tray and executable share the Focus icon. After editing the vector, rebuild the Windows icon from the repository root with ImageMagick 7.
+Run `pwsh -File ./check.ps1` with Node.js and PowerShell 7. It checks dependency boundaries, JavaScript syntax, formatting, Clippy, Rust tests, the release build and both embedded webviews with synthetic data. Enable the same pre-commit checks with `git config core.hooksPath .githooks`.
 
-```powershell
-magick -background none -size 1024x1024 app/Focus.svg -depth 8 -compress Zip -define icon:auto-resize=256,128,96,64,48,40,32,24,20,16 app/Focus.ico
-```
+The native checks can also run directly with `cargo test --workspace --release` and `target/release/screenask --check-ui`. The UI check runs hidden, without capturing a display or contacting T3.
 
-## Verification
-
-Run `pwsh -File ./check.ps1` to build and test offline. In PowerShell, run `. ./sdk.ps1` first for these optional checks:
-
-- `dotnet run --project tests -c Release -- --desktop` checks the monitor dimensions in memory and registers the shortcut briefly. Quit ScreenAsk first.
-- `dotnet run --project tests -c Release -- --connect` pairs if needed and verifies the connection's full-access ceiling without starting a thread.
-- `dotnet run --project tests -c Release -- --probe` pairs if needed, lists projects, uploads a generated PNG and requests its removal.
-- `dotnet run --project tests -c Release -- --live` creates one real Scratch thread with a generated image and verifies the reply. This uses the configured provider.
+With an existing connection, `cargo run --release --example synthetic` counts available projects. Adding `-- --live` creates one real Scratch thread from a generated image and checks its reply. This uses the configured provider.
