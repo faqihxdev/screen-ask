@@ -10,6 +10,7 @@ $exe = Join-Path $folder 'ScreenAsk.exe'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ScreenAsk.lnk'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
 $link.TargetPath = $exe
+$link.IconLocation = "$exe,0"
 $link.WorkingDirectory = $folder
 $link.Description = 'Ask T3 about part of your screen'
 $link.Save()

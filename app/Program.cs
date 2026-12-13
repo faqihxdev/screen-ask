@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,13 +37,11 @@ internal sealed class TrayHost : IDisposable
     private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
     [DllImport("user32.dll")]
     private static extern bool UnregisterHotKey(IntPtr window, int id);
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr icon);
 
     private readonly HwndSource source = new(new HwndSourceParameters("ScreenAsk hotkey")
     { Width = 0, Height = 0, WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 });
     private readonly Forms.NotifyIcon tray = new();
-    private readonly Icon icon = CreateIcon();
+    private readonly Icon icon = LoadTrayIcon();
     private ConnectionAction connection;
     private readonly SignIn signIn = SignIn.ForCurrentUser();
     private readonly List<Destination> targets = [Destination.Scratch];
@@ -55,20 +52,9 @@ internal sealed class TrayHost : IDisposable
     private bool registered;
     private bool disposed;
 
-    private static Icon CreateIcon()
-    {
-        using var bitmap = new Bitmap(64, 64);
-        using var g = Graphics.FromImage(bitmap);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var white = new Pen(Color.White, 5) { LineJoin = LineJoin.Round };
-        g.FillEllipse(Brushes.Black, 0, 0, 64, 64);
-        g.DrawLines(white, [new System.Drawing.Point(14, 30), new(14, 16), new(29, 16)]);
-        g.DrawLines(white, [new System.Drawing.Point(50, 34), new(50, 48), new(35, 48)]);
-        g.DrawLine(white, 22, 42, 42, 22);
-        IntPtr raw = bitmap.GetHicon();
-        try { using var handle = Icon.FromHandle(raw); return (Icon)handle.Clone(); }
-        finally { DestroyIcon(raw); }
-    }
+    internal static Icon LoadTrayIcon() =>
+        Icon.ExtractIcon(typeof(TrayHost).Assembly.Location, 0, smallIcon: true)
+        ?? throw new InvalidOperationException("The ScreenAsk icon is missing.");
 
     internal bool RegisterShortcut()
     {

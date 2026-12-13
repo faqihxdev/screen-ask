@@ -52,6 +52,7 @@ internal static class Program
         Check(TrayHost.ThreadLink("file:///c:/windows") == null, "Reject external command URLs");
         string path = "af393f1d-bd27-46d0-9c7f-95c87bb66d9b/mcp%3Alaunch%3Aexample";
         Check(TrayHost.ThreadLink("https://app.t3.codes/threads/" + path)?.AbsoluteUri == "t3code://threads/" + path, "Desktop thread link");
+        TestTrayIcon();
         TestTrayMenu();
         TestSignIn();
         Protocol().GetAwaiter().GetResult();
@@ -64,6 +65,15 @@ internal static class Program
 
     [DllImport("user32.dll")]
     private static extern int GetMenuItemCount(TrayMenu menu);
+
+    private static void TestTrayIcon()
+    {
+        using var icon = TrayHost.LoadTrayIcon();
+        using var image = icon.ToBitmap();
+        int mid = image.Width / 2;
+        Check(image.GetPixel(0, 0).A == 0 && image.GetPixel(mid, mid).R > 220
+            && image.GetPixel(mid, mid / 3).R < 40, "Focus tray icon has transparent corners and a white center dot");
+    }
 
     private static void TestTrayMenu()
     {

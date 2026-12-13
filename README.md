@@ -19,6 +19,14 @@ Click **Connect** to allow full access. In projects that use Full access, the ag
 
 The frozen monitor image stays in memory. Sending uploads a PNG of the selected pixels and pen marks to T3. T3 and its configured provider process the prompt and attachment. ScreenAsk leaves the clipboard alone. Dictate handles its own transcription and pasting. Notification previews contain your prompt and answer. Quitting stops reply checks and leaves launched threads running in T3.
 
+## App icon
+
+The tray and executable share the Focus icon. After editing the vector, rebuild the Windows icon from the repository root with ImageMagick 7.
+
+```powershell
+magick -background none -size 1024x1024 app/Focus.svg -depth 8 -compress Zip -define icon:auto-resize=256,128,96,64,48,40,32,24,20,16 app/Focus.ico
+```
+
 ## Verification
 
 Run `pwsh -File ./check.ps1` to build and test offline. In PowerShell, run `. ./sdk.ps1` first for these optional checks:
