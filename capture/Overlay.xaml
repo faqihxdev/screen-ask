@@ -5,33 +5,15 @@
  Background="#000000" Foreground="White" Topmost="True" FontFamily="Segoe UI Variable Text, Segoe UI"
  FontSize="14" UseLayoutRounding="True" PreviewKeyDown="KeyPressed">
  <Window.Resources>
-  <Style TargetType="Button">
-   <Setter Property="Foreground" Value="White"/>
-   <Setter Property="Background" Value="Transparent"/>
-   <Setter Property="Height" Value="34"/>
-   <Setter Property="Padding" Value="12,0"/>
-   <Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="FontWeight" Value="Medium"/>
-   <Setter Property="Template">
-    <Setter.Value>
-     <ControlTemplate TargetType="Button">
-      <Border x:Name="Face" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-      </Border>
-      <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".8"/><Setter TargetName="Face" Property="BorderBrush" Value="#888"/><Setter TargetName="Face" Property="BorderThickness" Value="1"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#AAA"/><Setter TargetName="Face" Property="BorderThickness" Value="1"/></Trigger>
-       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".45"/></Trigger>
-      </ControlTemplate.Triggers>
-     </ControlTemplate>
-    </Setter.Value>
-   </Setter>
-  </Style>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="/ScreenAsk.Shared;component/Controls.xaml"/>
+   </ResourceDictionary.MergedDictionaries>
   <Style x:Key="Panel" TargetType="Border">
    <Setter Property="Background" Value="#000000"/>
    <Setter Property="BorderThickness" Value="1"/>
    <Setter Property="BorderBrush" Value="#555"/>
-   <Setter Property="CornerRadius" Value="15"/>
+   <Setter Property="CornerRadius" Value="19"/>
   </Style>
   <Style TargetType="Path">
    <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
@@ -42,6 +24,7 @@
    <Setter Property="VerticalAlignment" Value="Center"/>
    <Setter Property="Margin" Value="0,0,7,0"/>
   </Style>
+  </ResourceDictionary>
  </Window.Resources>
  <Grid x:Name="Surface" ClipToBounds="True" SizeChanged="LayoutChanged">
   <Image x:Name="Photo" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -54,7 +37,7 @@
   <Border x:Name="Pad" Background="Transparent" Cursor="Cross"
    MouseLeftButtonDown="Begin" MouseMove="Move" MouseLeftButtonUp="End"/>
   <Canvas>
-   <Border x:Name="Tools" Style="{StaticResource Panel}" Padding="6">
+   <Border x:Name="Tools" Style="{StaticResource Panel}" Padding="6" CornerRadius="24">
     <StackPanel Orientation="Horizontal">
      <Button x:Name="Area" Click="Reselect" ToolTip="Drag a new selection" AutomationProperties.Name="Select area">
       <StackPanel Orientation="Horizontal"><Path Data="M1 6 V1 H6 M12 1 H17 V6 M17 11 V16 H12 M6 16 H1 V11"/><TextBlock Text="Area"/></StackPanel>
@@ -70,26 +53,26 @@
       <Path Margin="0" Data="M6 1 L1 6 6 11 M1 6 H12 C19 6 19 16 12 16 H8"/>
      </Button>
      <Border Width="1" Height="19" Margin="6,0" Background="#444"/>
-     <Button Click="Cancel" AutomationProperties.Name="Cancel" ToolTip="Cancel (Esc)"><Path Margin="0" Data="M2 2 L14 14 M2 14 L14 2"/></Button>
+     <Button Click="Cancel" Content="Cancel" Style="{StaticResource CloseButton}" AutomationProperties.Name="Cancel" Margin="4,0,1,0"/>
     </StackPanel>
    </Border>
    <Border x:Name="Help" Style="{StaticResource Panel}" Padding="18,11">
     <TextBlock>Drag to select  <Run Foreground="#888">·</Run>  Space for this screen  <Run Foreground="#888">·</Run>  Esc to cancel</TextBlock>
    </Border>
-   <Border x:Name="Editor" Style="{StaticResource Panel}" Padding="12" Width="486" Visibility="Collapsed" BorderBrush="#777">
+   <Border x:Name="Editor" Style="{StaticResource Panel}" Padding="12" Width="486" Visibility="Collapsed" BorderBrush="#555">
     <StackPanel>
-     <Grid Margin="5,2,5,12">
+     <Grid Margin="6,3,6,10">
       <TextBlock x:Name="Placeholder" Text="Ask T3 about this…" Foreground="#AAA" FontSize="17" IsHitTestVisible="False"/>
       <TextBox x:Name="Prompt" AutomationProperties.Name="Ask T3 about the selection" TextWrapping="Wrap"
        Background="Transparent" Foreground="White" SelectionBrush="#AAA" CaretBrush="White" BorderThickness="0"
-       TextChanged="PromptChanged" FontSize="17" Padding="0" Height="58" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/>
+       TextChanged="PromptChanged" FontSize="17" Padding="0" Height="52" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/>
      </Grid>
      <DockPanel LastChildFill="False">
       <Button x:Name="Dispatch" DockPanel.Dock="Right" Click="Send" Background="White" Foreground="Black" AutomationProperties.Name="New thread" ToolTip="Send (Enter) • New line (Shift+Enter)">
        <StackPanel Orientation="Horizontal"><TextBlock Text="New thread" FontWeight="SemiBold"/><Path Margin="10,0,1,0" Data="M14 1 V10 H1 M6 5 L1 10 6 15"/></StackPanel>
       </Button>
-      <Button x:Name="Target" Click="ChooseProject" Padding="8,0" ToolTip="Choose a T3 project">
-       <StackPanel Orientation="Horizontal"><Path Data="M1 3 H7 L9 5 H18 V16 H1 Z"/><TextBlock x:Name="TargetName" TextTrimming="CharacterEllipsis" MaxWidth="122"/><Path Margin="9,0,0,0" Data="M0 1 L4 5 8 1"/></StackPanel>
+      <Button x:Name="Target" Click="ChooseProject" Padding="10,0" Background="#1D1D1D" ToolTip="Choose a T3 project">
+       <StackPanel Orientation="Horizontal"><Path Data="M1 3 H7 L9 5 H18 V16 H1 Z"/><TextBlock x:Name="TargetName" TextTrimming="CharacterEllipsis" MaxWidth="110"/><Path Margin="9,0,0,0" Data="M0 1 L4 5 8 1"/></StackPanel>
       </Button>
       <TextBlock Text="Hold Caps Lock to dictate" VerticalAlignment="Center" FontSize="12" Foreground="#AAA" Margin="7,0,0,0"/>
      </DockPanel>

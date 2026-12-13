@@ -70,7 +70,6 @@ public sealed class Threads : IDisposable
                 ["message"] = submission.Prompt,
                 ["title"] = title,
                 ["clientRequestId"] = submission.RequestId,
-                ["runtimeMode"] = "approval-required",
                 ["attachments"] = new[] { new { id, name="selection.png", type="image", mimeType="image/png",
                     sizeBytes=submission.Png.Length } }
             };

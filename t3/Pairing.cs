@@ -13,6 +13,7 @@ namespace ScreenAsk.T3;
 
 internal static class Pairing
 {
+    internal const string Access = "full-access";
     private static readonly string Home = Environment.GetEnvironmentVariable("T3CODE_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".t3");
     private static readonly string Ticket = Path.Combine(Environment.GetFolderPath(
@@ -33,7 +34,10 @@ internal static class Pairing
 
     private static byte[] Entropy() => File.ReadAllBytes(Path.Combine(Home, "userdata", "environment-id"));
 
-    internal static string? Read()
+    internal static string? Read() => ReadTicket() is { } value && value.StartsWith(Access + "\n", StringComparison.Ordinal)
+        ? value[(Access.Length + 1)..] : null;
+
+    private static string? ReadTicket()
     {
         if (!File.Exists(Ticket)) return null;
         try
@@ -56,7 +60,8 @@ internal static class Pairing
             RedirectStandardError = true,
             WorkingDirectory = Path.GetDirectoryName(cli),
             Arguments = "/d /c .\\t3.cmd auth pairing create --ttl 1m --label ScreenAsk " +
-                "--scope orchestration:read --scope orchestration:operate --json"
+                "--scope orchestration:read --scope orchestration:operate " +
+                "--scope settings:write --scope source-control:write --json"
         };
         using var proc = Process.Start(info) ?? throw new InvalidOperationException("T3 CLI unavailable.");
         var data = proc.StandardOutput.ReadToEndAsync();
@@ -100,7 +105,7 @@ internal static class Pairing
         var result = await Post("decision", new
         {
             authorization,
-            decision = new { _tag = "pairing-code", access = "approval-required", code = await Code() }
+            decision = new { _tag = "pairing-code", access = Access, code = await Code() }
         });
         var redirect = new Uri(result.Required("redirectTo"));
         var query = HttpUtility.ParseQueryString(redirect.Query);
@@ -118,11 +123,7 @@ internal static class Pairing
         });
         using var response = await http.PostAsync("/oauth/mcp/token", form);
         response.EnsureSuccessStatusCode();
-        var ticket = (await response.Content.ReadFromJsonAsync<JsonElement>()).Required("access_token");
-        Directory.CreateDirectory(Path.GetDirectoryName(Ticket)!);
-        File.WriteAllBytes(Ticket, ProtectedData.Protect(Encoding.UTF8.GetBytes(ticket),
-            Entropy(), DataProtectionScope.CurrentUser));
-        return ticket;
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).Required("access_token");
 
         async Task<JsonElement> Post(string path, object body)
         {
@@ -133,6 +134,37 @@ internal static class Pairing
             if (!response.IsSuccessStatusCode)
                 throw new InvalidOperationException($"T3 pairing failed during {path} ({(int)response.StatusCode}).");
             return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+    }
+
+    internal static async Task Save(HttpClient http, string ticket)
+    {
+        var old = ReadTicket();
+        Directory.CreateDirectory(Path.GetDirectoryName(Ticket)!);
+        var temp = Ticket + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllBytes(temp, ProtectedData.Protect(Encoding.UTF8.GetBytes(Access + "\n" + ticket),
+                Entropy(), DataProtectionScope.CurrentUser));
+            File.Move(temp, Ticket, true);
+        }
+        finally { File.Delete(temp); }
+        if (old == null) return;
+        string previous = old[(old.IndexOf('\n') + 1)..];
+        if (previous == ticket) return;
+        using var form = new FormUrlEncodedContent(new System.Collections.Generic.Dictionary<string, string>
+        {
+            ["token"] = previous,
+            ["token_type_hint"] = "access_token"
+        });
+        try
+        {
+            using var response = await http.PostAsync("/oauth/mcp/revoke", form);
+            response.EnsureSuccessStatusCode();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // The new session is usable even if the previous token must expire on its own.
         }
     }
 

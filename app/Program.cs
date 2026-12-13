@@ -124,7 +124,7 @@ internal sealed class TrayHost : IDisposable
         {
             if (!interactive && !Threads.Paired)
             {
-                Notify("Connect ScreenAsk", "Allow local T3 threads with approvals required.", "Connect", () => Refresh(true));
+                ShowPairing();
                 return;
             }
             using var client = await Threads.Open(interactive && pair.Text != "Refresh projects");
@@ -142,6 +142,8 @@ internal sealed class TrayHost : IDisposable
         finally { refreshing = false; pair.Enabled = true; }
     }
 
+    private void ShowPairing() => Notify("Connect to T3 Code", "Allow full access and use each project’s default mode.", "Connect", () => Refresh(true));
+
     private void Capture()
     {
         if (overlay != null) { overlay.Activate(); return; }
@@ -150,7 +152,7 @@ internal sealed class TrayHost : IDisposable
         {
             if (!Threads.Paired)
             {
-                Notify("Connect ScreenAsk", "Allow local T3 threads with approvals required.", "Connect", () => Refresh(true));
+                ShowPairing();
                 return;
             }
             overlay = new Overlay(Frame.Take(), targets, Submit);

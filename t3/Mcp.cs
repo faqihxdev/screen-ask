@@ -37,6 +37,7 @@ internal sealed class Mcp(HttpClient http) : IDisposable
             });
             http.DefaultRequestHeaders.Add("MCP-Protocol-Version", hello.Required("protocolVersion"));
             await session.Rpc("notifications/initialized", new { }, true);
+            if (pair) await Pairing.Save(http, ticket);
             return session;
         }
         catch { http.Dispose(); throw; }

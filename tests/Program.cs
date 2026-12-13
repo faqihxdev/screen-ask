@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -21,6 +22,13 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--connect"])
+        {
+            using var session = Mcp.Open(Pairing.Read() == null).GetAwaiter().GetResult();
+            var info = session.Tool("orchestrator_capabilities", new { }).GetAwaiter().GetResult();
+            Check(info.Required("runtimeMode") == Pairing.Access, "Connected to T3 with full access");
+            return;
+        }
         if (args is ["--probe"] or ["--live"]) { Live.Probe(args[0] == "--live").GetAwaiter().GetResult(); return; }
         if (args is ["--read", var thread, var run]) { Live.Verify(new(thread, run, null)).GetAwaiter().GetResult(); return; }
         if (args is ["--desktop"])
@@ -44,6 +52,7 @@ internal static class Program
         string path = "af393f1d-bd27-46d0-9c7f-95c87bb66d9b/mcp%3Alaunch%3Aexample";
         Check(TrayHost.ThreadLink("https://app.t3.codes/threads/" + path)?.AbsoluteUri == "t3code://threads/" + path, "Desktop thread link");
         Protocol().GetAwaiter().GetResult();
+        TestNotice(args is ["--render", var pathToImage] ? pathToImage + ".notice.png" : null);
         TestOverlay(args is ["--render", var file] ? file : null);
     }
 
@@ -61,28 +70,80 @@ internal static class Program
 
     private static async Task Protocol()
     {
-        using var client = new HttpClient(new FakeT3()) { BaseAddress = new Uri("http://localhost") };
+        using var server = new FakeT3();
+        using var client = new HttpClient(server) { BaseAddress = new Uri("http://localhost") };
         using var rpc = new Mcp(client);
         using var threads = new Threads(rpc);
         var result = await threads.Read(new("thread", "run", null));
         Check(result == new Update("completed", "Answer"), "Latest assistant answer, ignoring MCP prompts and other runs");
+        foreach (var target in new[] { Destination.Scratch, new Destination("demo", "Demo") })
+        {
+            await threads.Start(new Submission(target, "What is this?", [1, 2, 3], Guid.NewGuid().ToString("N")));
+            var launch = server.LastLaunch;
+            Check(!launch.TryGetProperty("runtimeMode", out _) && !launch.TryGetProperty("interactionMode", out _)
+                && (target.Id == null ? launch.GetProperty("scratch").GetBoolean() : launch.Required("projectId") == target.Id),
+                $"{target.Title} inherits T3's new-thread defaults");
+        }
     }
 
     private sealed class FakeT3 : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        internal JsonElement LastLaunch { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri?.AbsolutePath == "/upload") return new HttpResponseMessage(HttpStatusCode.OK);
+            var call = JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync(cancellationToken));
+            var parameters = call.GetProperty("params");
+            var id = call.GetProperty("id").GetInt32();
+            HttpResponseMessage Reply(object data) => new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { jsonrpc = "2.0", id, result = new { structuredContent = data } }),
+                    Encoding.UTF8, "application/json")
+            };
+            switch (parameters.Required("name"))
+            {
+                case "t3_attachment_prepare_upload": return Reply(new { attachmentId = "pending", relativeUrl = "/upload" });
+                case "t3_thread_launch":
+                    LastLaunch = parameters.GetProperty("arguments");
+                    return Reply(new { threadId = "thread", runId = "run" });
+                case "t3_thread_read": break;
+                default: throw new InvalidOperationException("Unexpected MCP tool");
+            }
             const string body = """
-                {"jsonrpc":"2.0","id":1,"result":{"structuredContent":{
+                {
                   "recentRuns":[{"runId":"run","status":"completed"}],
                   "items":[{"type":"user_message","createdBy":"agent","runId":"run","position":0,"text":"Prompt"},
                            {"type":"assistant_message","runId":"run","position":5,"text":"Answer"},
                            {"type":"assistant_message","runId":"run","position":1,"text":"Earlier"},
-                           {"type":"assistant_message","runId":"other","position":6,"text":"Other"}]}}}
+                           {"type":"assistant_message","runId":"other","position":6,"text":"Other"}]}
                 """;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+            return Reply(JsonSerializer.Deserialize<JsonElement>(body));
         }
+    }
+
+    private static void TestNotice(string? path)
+    {
+        int opened = 0;
+        var toast = new Notice("Started in Scratch", "Tell me the details of this flight.", "Open", () => opened++, true);
+        var view = toast.Surface;
+        view.Measure(new Size(toast.Width, double.PositiveInfinity));
+        view.Arrange(new Rect(0, 0, toast.Width, view.DesiredSize.Height));
+        view.UpdateLayout();
+        Check(view.ActualHeight <= 104 && toast.Message.ActualHeight < 24, "Short notices fit in two lines");
+        Check(toast.Dismiss.ToolTip == null && toast.Dismiss.ActualWidth >= 32, "Accessible dismissal without an overlapping tooltip");
+        if (path != null)
+        {
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth * 1.5),
+                (int)Math.Ceiling(view.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32);
+            bitmap.Render(view);
+            File.WriteAllBytes(path, Frame.Encode(bitmap));
+        }
+        toast.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(opened == 1, "Open action");
+        var other = new Notice("T3 replied", "A response", "Open", () => opened++, true);
+        other.Dismiss.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(opened == 1, "Dismiss leaves the thread closed");
     }
 
     private static BitmapSource Sample()
