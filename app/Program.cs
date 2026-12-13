@@ -47,6 +47,7 @@ internal sealed class TrayHost : IDisposable
     private readonly Icon icon = CreateIcon();
     private readonly Forms.ToolStripMenuItem open = new("Open latest thread") { Enabled = false };
     private readonly Forms.ToolStripMenuItem pair = new("Connect to T3 Code");
+    private readonly SignIn signIn = SignIn.ForCurrentUser();
     private readonly List<Destination> targets = [Destination.Scratch];
     private Overlay? overlay;
     private Notice? notice;
@@ -87,11 +88,23 @@ internal sealed class TrayHost : IDisposable
         menu.BackColor = Color.Black;
         menu.ForeColor = Color.White;
         menu.ShowImageMargin = false;
+        menu.ShowCheckMargin = true;
         menu.Items.Add("Capture     Ctrl + Alt + Space", null, (_, _) => DeferredCapture());
         open.Click += (_, _) => OpenThread(latest);
         menu.Items.Add(open);
         pair.Click += (_, _) => Refresh(true);
         menu.Items.Add(pair);
+        var startup = new Forms.ToolStripMenuItem("Start at sign-in");
+        menu.Opening += (_, _) => startup.Checked = signIn.Enabled;
+        startup.Click += (_, _) =>
+        {
+            try { signIn.Toggle(); }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                Notify("Couldn’t change sign-in settings", ex.Message);
+            }
+        };
+        menu.Items.Add(startup);
         menu.Items.Add("Quit ScreenAsk", null, (_, _) => Application.Current.Shutdown());
         tray.ContextMenuStrip = menu;
         tray.Visible = true;
@@ -279,6 +292,21 @@ internal sealed class TrayHost : IDisposable
 
     private sealed class DarkMenu : Forms.ToolStripProfessionalRenderer
     {
+        protected override void OnRenderImageMargin(Forms.ToolStripRenderEventArgs e)
+        {
+            e.Graphics.FillRectangle(Brushes.Black, e.AffectedBounds);
+        }
+
+        protected override void OnRenderItemCheck(Forms.ToolStripItemImageRenderEventArgs e)
+        {
+            var b = e.ImageRectangle;
+            using var pen = new Pen(Color.White, 2) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.DrawLines(pen, [new System.Drawing.Point(b.Left + b.Width / 6, b.Top + b.Height / 2),
+                new(b.Left + b.Width * 2 / 5, b.Top + b.Height * 3 / 4),
+                new(b.Left + b.Width * 5 / 6, b.Top + b.Height / 4)]);
+        }
+
         protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
         {
             e.Graphics.FillRectangle(e.Item.Selected ? Brushes.DimGray : Brushes.Black, new Rectangle(System.Drawing.Point.Empty, e.Item.Size));

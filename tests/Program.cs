@@ -51,9 +51,30 @@ internal static class Program
         Check(TrayHost.ThreadLink("file:///c:/windows") == null, "Reject external command URLs");
         string path = "af393f1d-bd27-46d0-9c7f-95c87bb66d9b/mcp%3Alaunch%3Aexample";
         Check(TrayHost.ThreadLink("https://app.t3.codes/threads/" + path)?.AbsoluteUri == "t3code://threads/" + path, "Desktop thread link");
+        TestSignIn();
         Protocol().GetAwaiter().GetResult();
         TestNotice(args is ["--render", var pathToImage] ? pathToImage + ".notice.png" : null);
         TestOverlay(args is ["--render", var file] ? file : null);
+    }
+
+    private static void TestSignIn()
+    {
+        var root = Directory.CreateTempSubdirectory("ScreenAsk-");
+        var source = Path.Combine(root.FullName, "ScreenAsk.lnk");
+        var startup = Path.Combine(root.FullName, "Startup");
+        var target = Path.Combine(startup, "ScreenAsk.lnk");
+        try
+        {
+            File.WriteAllText(source, "Start menu shortcut");
+            var signIn = new SignIn(root.FullName, startup);
+            Check(!signIn.Enabled, "Startup is opt-in");
+            signIn.Toggle();
+            var reopened = new SignIn(root.FullName, startup);
+            Check(reopened.Enabled && File.ReadAllText(target) == File.ReadAllText(source), "Startup persists across launches");
+            reopened.Toggle();
+            Check(!signIn.Enabled && File.Exists(source), "Disabling startup preserves the Start menu shortcut");
+        }
+        finally { root.Delete(true); }
     }
 
     static void Check(bool actual, string name)

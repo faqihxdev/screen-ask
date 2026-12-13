@@ -9,7 +9,9 @@ Press **Ctrl + Alt + Space** anywhere on Windows to ask T3 Code about the screen
 
 ## Installation
 
-Use Windows with the .NET 10 SDK, PowerShell 7 and a running local T3 Code desktop app with image-capable models. Run `pwsh -File ./install.ps1`. Launch ScreenAsk from Start after signing in. Quit from its tray menu before installing an update.
+Use Windows with the .NET 10 SDK, PowerShell 7 and a running local T3 Code desktop app with image-capable models. Run `pwsh -File ./install.ps1`. Quit from the tray menu before installing an update.
+
+Right-click the ScreenAsk tray icon and select **Start at sign-in** to toggle automatic launch for your Windows account. A check mark means the shortcut is in your Startup folder. Quitting ScreenAsk leaves that preference in place. T3 Code must be running to send a capture.
 
 Click **Connect** to allow full access. In projects that use Full access, the agent can run commands and change files without asking for approval. T3 requires orchestration read and operate permissions plus settings and source control write access for this connection. ScreenAsk exchanges a one-minute local pairing code for an MCP session encrypted for your Windows account. To revoke access, open Sharing & access in T3 Code.
 
