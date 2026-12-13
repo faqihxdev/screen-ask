@@ -44,7 +44,7 @@ fn sign_in(app: &AppHandle, change: Option<bool>) -> Result<bool> {
 }
 
 pub const SHORTCUT: &str = if cfg!(windows) {
-    "Ctrl + Alt + Space"
+    "Win + Shift + D"
 } else {
     "Control + Option + Space"
 };
@@ -53,7 +53,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
     let label = if !registered {
         "Capture"
     } else if cfg!(windows) {
-        "Capture\tCtrl+Alt+Space"
+        "Capture\tWin+Shift+D"
     } else {
         "Capture    ⌃⌥Space"
     };
@@ -91,7 +91,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         tauri::image::Image::from_bytes(include_bytes!("../icons/template.png"))?
     };
     let mut tooltip = if cfg!(windows) {
-        "ScreenAsk — Click to capture".to_string()
+        "ScreenAsk\nClick to capture".to_string()
     } else {
         "ScreenAsk".to_string()
     };

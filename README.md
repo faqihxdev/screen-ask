@@ -1,6 +1,6 @@
 # ScreenAsk
 
-Press **Ctrl + Alt + Space** on Windows or **Control + Option + Space** on macOS. Drag over part of the display under your pointer, or press **Space** to select the display.
+Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS. Drag over part of the display under your pointer, or press **Space** to select the display.
 
 - Drag a corner to resize the selection. Drag inside to move it, or outside to select a different area. **Screen** expands to the display and **Area** returns to the previous crop.
 - Choose **Pen** to draw. Use the curved arrow to undo a mark. **F2** hides or restores the controls so you can draw underneath them. **Esc** leaves Pen mode before cancelling the capture.

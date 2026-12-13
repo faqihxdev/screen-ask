@@ -86,9 +86,14 @@ fn main() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let handle = app.handle();
-            let shortcut = handle.global_shortcut().register("Ctrl+Alt+Space").is_ok();
-            menu::install(handle, shortcut)?;
-            if !shortcut {
+            let shortcut = if cfg!(windows) {
+                "Super+Shift+D"
+            } else {
+                "Ctrl+Alt+Space"
+            };
+            let registered = handle.global_shortcut().register(shortcut).is_ok();
+            menu::install(handle, registered)?;
+            if !registered {
                 notice::show(
                     handle,
                     notice::Notice::plain(
