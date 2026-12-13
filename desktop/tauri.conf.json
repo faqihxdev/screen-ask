@@ -1,0 +1,7 @@
+{
+  "productName":"ScreenAsk","version":"2.0.0","identifier":"dev.faqihx.screenask",
+  "build":{"frontendDist":"../ui"},
+  "app":{"windows":[],"macOSPrivateApi":true,"withGlobalTauri":true,
+    "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:"}},
+  "bundle":{"icon":["icons/icon.ico","icons/icon.png"]}
+}

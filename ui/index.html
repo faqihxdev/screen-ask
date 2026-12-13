@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScreenAsk</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="capture.css">
+<script defer src="common.js"></script>
+<script defer src="capture.js"></script>
+<body>
+<main aria-label="Select part of your screen">
+  <canvas id="screen" aria-hidden="true"></canvas>
+  <div id="selection" hidden>
+    <canvas id="marks"></canvas>
+    <i data-edge="nw"></i><i data-edge="ne"></i><i data-edge="sw"></i><i data-edge="se"></i>
+    <output id="size"></output>
+  </div>
+</main>
+<nav class="panel" aria-label="Capture tools">
+  <button id="area" aria-pressed="true"><svg><path d="M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3M4 16v3a1 1 0 0 0 1 1h3m8 0h3a1 1 0 0 0 1-1v-3M4 12h.01M20 12h.01M12 4h.01M12 20h.01"/></svg>Area</button>
+  <button id="full" aria-pressed="false"><svg><rect x="2.5" y="4" width="19" height="13" rx="2.5"/><path d="M12 17v3m-4 0h8"/></svg>Screen</button>
+  <span class="divider"></span>
+  <button id="pen" disabled aria-pressed="false"><svg><path d="m4 15-1 6 6-1L20 9a3.54 3.54 0 0 0-5-5zm9-9 5 5"/></svg>Pen</button>
+  <button id="undo" disabled aria-label="Undo pen stroke" title="Undo pen stroke"><svg><path d="M9 5 3 11l6 6m-5-6h11a6 6 0 0 1 6 6v2"/></svg></button>
+  <span class="divider"></span>
+  <button id="close" class="close" aria-label="Cancel capture" title="Cancel capture (Esc)"></button>
+</nav>
+<aside class="panel" id="help">Drag to select <span>or press</span> <kbd>Space</kbd> for full screen</aside>
+<form class="panel" hidden>
+  <textarea rows="1" aria-label="Ask T3 Code" placeholder="Ask T3 about this selection…" spellcheck="true"></textarea>
+  <footer>
+    <button id="project" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="projects">
+      <svg><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+      <span>Scratch</span><svg class="chevron"><path d="m7 10 5 5 5-5"/></svg>
+    </button>
+    <div id="hint">Shift + Enter for newline</div>
+    <button id="send" type="submit" disabled aria-label="Send to T3 Code (Enter)" title="Send (Enter)"><svg><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+  </footer>
+  <section class="panel" hidden>
+    <input type="search" role="combobox" aria-controls="projects" aria-expanded="true" aria-autocomplete="list" aria-label="Search projects" placeholder="Search projects" autocomplete="off">
+    <div id="projects" role="listbox" aria-label="Destination"></div>
+    <p role="status" hidden>No matching projects</p>
+  </section>
+  <div role="alert" hidden></div>
+</form>
+</body></html>

@@ -1,0 +1,19 @@
+[package]
+name = "screenask"
+version = "2.0.0"
+edition = "2024"
+
+[dependencies]
+capture-core = { path = "../capture-core" }
+t3-client = { path = "../t3-client" }
+tauri = { version = "2.13", features = ["tray-icon","image-png","macos-private-api","custom-protocol"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-global-shortcut = "2"
+xcap = "0.10"
+serde.workspace = true
+anyhow.workspace = true
+uuid.workspace = true
+
+[build-dependencies]
+tauri-build = "2"

@@ -1,0 +1,137 @@
+use crate::{State, delivery, is_active, worker};
+use std::collections::VecDeque;
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+
+pub enum Action {
+    None,
+    Connect,
+    Open(Option<String>),
+    Retry(t3_client::Submission, bool),
+}
+
+#[derive(serde::Serialize)]
+pub struct Notice {
+    title: String,
+    body: String,
+    label: String,
+    sticky: bool,
+    #[serde(skip)]
+    action: Action,
+}
+impl Notice {
+    pub fn new(
+        title: impl Into<String>,
+        body: impl Into<String>,
+        label: &str,
+        action: Action,
+    ) -> Self {
+        Self {
+            title: title.into(),
+            body: body.into(),
+            label: label.into(),
+            sticky: matches!(action, Action::Retry(..) | Action::Connect),
+            action,
+        }
+    }
+    pub fn plain(title: impl Into<String>, body: impl Into<String>) -> Self {
+        Self::new(title, body, "", Action::None)
+    }
+}
+
+#[derive(Default)]
+pub struct Queue {
+    items: VecDeque<Notice>,
+    visible: bool,
+}
+
+pub fn show(app: &AppHandle, notice: Notice) {
+    app.state::<State>()
+        .notices
+        .lock()
+        .unwrap()
+        .items
+        .push_back(notice);
+    resume(app);
+}
+
+pub fn resume(app: &AppHandle) {
+    let state = app.state::<State>();
+    let mut queue = state.notices.lock().unwrap();
+    if is_active(app) || queue.visible || queue.items.is_empty() {
+        return;
+    }
+    queue.visible = true;
+    drop(queue);
+    worker(app, |app| {
+        if create(&app).is_err() {
+            app.state::<State>().notices.lock().unwrap().visible = false;
+        }
+    });
+}
+
+fn create(app: &AppHandle) -> anyhow::Result<()> {
+    let screen = app
+        .primary_monitor()?
+        .ok_or_else(|| anyhow::anyhow!("No display"))?;
+    let bounds = screen.work_area();
+    let scale = screen.scale_factor();
+    let width = 400f64.min(f64::from(bounds.size.width) / scale);
+    let height = 166.;
+    let position = PhysicalPosition::new(
+        bounds.position.x + bounds.size.width as i32 - ((width + 12.) * scale) as i32,
+        bounds.position.y + bounds.size.height as i32 - ((height + 12.) * scale) as i32,
+    );
+    let window = WebviewWindowBuilder::new(app, "notice", WebviewUrl::App("notice.html".into()))
+        .title("ScreenAsk")
+        .inner_size(width, height)
+        .transparent(true)
+        .shadow(false)
+        .decorations(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .focused(false)
+        .always_on_top(true)
+        .visible(false)
+        .build()?;
+    window.set_position(position)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn content(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<(String, String, String, bool), String> {
+    if window.label() != "notice" {
+        return Err("Invalid window".into());
+    }
+    let state = app.state::<State>();
+    let queue = state.notices.lock().unwrap();
+    let n = queue.items.front().ok_or("Missing notification")?;
+    Ok((n.title.clone(), n.body.clone(), n.label.clone(), n.sticky))
+}
+
+#[tauri::command]
+pub async fn resolve(app: AppHandle, window: WebviewWindow, act: bool) {
+    if window.label() != "notice" {
+        return;
+    }
+    let _ = window.destroy();
+    let state = app.state::<State>();
+    let current = {
+        let mut queue = state.notices.lock().unwrap();
+        queue.visible = false;
+        queue.items.pop_front()
+    };
+    if act && let Some(n) = current {
+        match n.action {
+            Action::Open(link) => delivery::open(&app, link),
+            Action::Connect => delivery::refresh(&app, true),
+            Action::Retry(req, auth) => delivery::send(&app, req, auth),
+            Action::None => (),
+        }
+    }
+    resume(&app);
+}

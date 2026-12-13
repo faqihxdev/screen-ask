@@ -1,29 +1,26 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location $PSScriptRoot
-. ./sdk.ps1
-$allowed = @{
-  shared = @()
-  capture = @('shared')
-  t3 = @('shared')
-  app = @('shared','t3','capture')
-  tests = @('shared','t3','capture','app')
+if ($IsWindows -and !$env:RUSTUP_TOOLCHAIN -and (rustup toolchain list) -match '^1\.98\.1-') {
+    $env:RUSTUP_TOOLCHAIN = '1.98.1'
 }
-$files = Get-ChildItem -Recurse -File -Include *.csproj,*.cs | Where-Object FullName -NotMatch '[\\/](obj|bin)[\\/]'
-$projects = @($files | Where-Object Extension -eq '.csproj')
-if ($projects.Count -ne $allowed.Count) { throw 'Declare each project in check.ps1.' }
-foreach ($file in $files) {
-  $path = [IO.Path]::GetRelativePath($PSScriptRoot,$file.FullName)
-  $layer = $path.Split([IO.Path]::DirectorySeparatorChar)[0]
-  if (!$allowed.ContainsKey($layer)) { throw "Unknown layer in $path" }
-  if ($file.Extension -ne '.csproj') { continue }
-  [xml]$xml = Get-Content -LiteralPath $file -Raw
-  foreach ($ref in $xml.SelectNodes('//ProjectReference')) {
-    $target = (Resolve-Path -LiteralPath (Join-Path $file.Directory $ref.Include)).Path
-    if ($target -notin $projects.FullName -or (Split-Path (Split-Path $target) -Leaf) -notin $allowed[$layer]) {
-      throw "Forbidden dependency $path -> $($ref.Include). Compose features in app."
+$workspace = cargo metadata --format-version 1 --locked --no-deps | ConvertFrom-Json
+foreach ($package in $workspace.packages) {
+    foreach ($dep in $package.dependencies | Where-Object path) {
+        if ($package.name -ne 'screenask' -or $dep.name -notin 'capture-core','t3-client') {
+            throw "Forbidden dependency $($package.name) -> $($dep.name). Compose features in desktop/src/main.rs."
+        }
     }
-  }
 }
-dotnet build tests -c Release --nologo
-dotnet run --project tests -c Release --no-build
+foreach ($file in Get-ChildItem ui -Filter '*.js') { node --check $file.FullName }
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --release --all-targets -- -D warnings
+cargo test --locked --workspace --release
+cargo build --locked --release
+if ($IsWindows) {
+    $test = Start-Process -FilePath ./target/release/screenask.exe -ArgumentList '--check-ui' -PassThru -Wait -WindowStyle Hidden
+    if ($test.ExitCode) { throw "WebView smoke test failed ($($test.ExitCode))" }
+} else {
+    ./target/release/screenask --check-ui
+}
+Write-Host 'Embedded capture and notification checks passed.'

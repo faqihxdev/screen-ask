@@ -1,0 +1,217 @@
+use crate::{State, delivery, notice, worker};
+use anyhow::{Context, Result};
+use capture_core::{Frame, Selection};
+use std::sync::atomic::Ordering;
+use t3_client::{Client, Project, Submission};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+
+pub fn start(app: &AppHandle) {
+    if app.state::<State>().active.swap(true, Ordering::AcqRel) {
+        if let Some(window) = app.get_webview_window("capture") {
+            let _ = window.set_focus();
+        }
+        return;
+    }
+    worker(app, |app| {
+        if !Client::paired() {
+            finish(&app);
+            if app.get_webview_window("notice").is_none() {
+                delivery::pairing(&app);
+            }
+            return;
+        }
+        if let Some(popup) = app.get_webview_window("notice") {
+            let _ = popup.hide();
+            std::thread::sleep(std::time::Duration::from_millis(70));
+        }
+        if let Err(error) = begin(&app) {
+            if let Some(window) = app.get_webview_window("capture") {
+                let _ = window.destroy();
+            }
+            finish(&app);
+            notice::show(
+                &app,
+                notice::Notice::plain("Capture unavailable", error.to_string()),
+            );
+        }
+    });
+}
+
+fn finish(app: &AppHandle) {
+    let state = app.state::<State>();
+    state.frame.lock().unwrap().take();
+    state.active.store(false, Ordering::Release);
+    if let Some(window) = app.get_webview_window("notice") {
+        let _ = window.show();
+    }
+    notice::resume(app);
+}
+
+#[cfg(target_os = "macos")]
+fn permission() -> Result<()> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGPreflightScreenCaptureAccess() -> bool;
+        fn CGRequestScreenCaptureAccess() -> bool;
+    }
+    anyhow::ensure!(
+        unsafe { CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() },
+        "Allow ScreenAsk under System Settings → Privacy & Security → Screen Recording, then reopen it."
+    );
+    Ok(())
+}
+
+fn begin(app: &AppHandle) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    permission()?;
+    let point = app.cursor_position()?;
+    let monitor = app
+        .monitor_from_point(point.x, point.y)?
+        .or(app.primary_monitor()?)
+        .context("No active screen.")?;
+    let scale = if cfg!(windows) {
+        1.
+    } else {
+        monitor.scale_factor()
+    };
+    let pos = monitor.position().to_logical::<f64>(scale);
+    let screen = xcap::Monitor::from_point(pos.x.round() as i32 + 1, pos.y.round() as i32 + 1)?;
+    let image = screen
+        .capture_image()
+        .context("Check screen recording permissions and try again.")?;
+    let mut frame = Frame {
+        width: image.width(),
+        height: image.height(),
+        rgba: image.into_raw(),
+    };
+    for p in frame.rgba.as_chunks_mut::<4>().0 {
+        p[3] = 255;
+    }
+    *app.state::<State>().frame.lock().unwrap() = Some(frame);
+    let window = WebviewWindowBuilder::new(app, "capture", WebviewUrl::App("index.html".into()))
+        .title("ScreenAsk")
+        .visible(false)
+        .decorations(false)
+        .shadow(false)
+        .skip_taskbar(true)
+        .resizable(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .disable_drag_drop_handler()
+        .build()?;
+    window.set_position(*monitor.position())?;
+    window.set_size(*monitor.size())?;
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            finish(&handle)
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn metadata(app: AppHandle, window: WebviewWindow) -> Result<(u32, u32, Vec<Project>), String> {
+    if window.label() != "capture" {
+        return Err("Invalid window".into());
+    }
+    let state = app.state::<State>();
+    let frame = state.frame.lock().unwrap();
+    let frame = frame.as_ref().ok_or("No capture")?;
+    let projects = state.projects.lock().unwrap().clone();
+    Ok((frame.width, frame.height, projects))
+}
+
+#[tauri::command]
+pub fn pixels(app: AppHandle, window: WebviewWindow) -> Result<tauri::ipc::Response, String> {
+    if window.label() != "capture" {
+        return Err("Invalid window".into());
+    }
+    let state = app.state::<State>();
+    let frame = state.frame.lock().unwrap();
+    Ok(tauri::ipc::Response::new(
+        frame.as_ref().ok_or("No capture")?.rgba.clone(),
+    ))
+}
+
+#[tauri::command]
+pub async fn reveal(app: AppHandle, window: WebviewWindow, loaded: bool) -> Result<(), String> {
+    if crate::smoke_test() {
+        if !loaded {
+            app.exit(3);
+        } else if window.label() == "capture" {
+            notice::show(
+                &app,
+                notice::Notice::plain("Test", "Synthetic notification"),
+            );
+        } else {
+            app.exit(0);
+        }
+        return Ok(());
+    }
+    if window.label() == "notice" && crate::is_active(&app) {
+        return Ok(());
+    }
+    window.show().map_err(|e| e.to_string())?;
+    if window.label() == "capture" {
+        window.set_focus().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel(window: WebviewWindow) {
+    if window.label() == "capture" {
+        let _ = window.destroy();
+    }
+}
+
+#[tauri::command]
+pub async fn submit(
+    app: AppHandle,
+    window: WebviewWindow,
+    selection: Selection,
+    message: String,
+    project: Option<String>,
+) -> Result<(), String> {
+    if window.label() != "capture" || message.trim().is_empty() {
+        return Err("Type a question to send.".into());
+    }
+    let state = app.state::<State>();
+    let project = project
+        .map(|id| {
+            state
+                .projects
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|p| p.id == id)
+                .cloned()
+                .ok_or("Refresh projects and try again.")
+        })
+        .transpose()?;
+    let frame = state
+        .frame
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or("Capture closed.")?;
+    let _ = window.destroy();
+    worker(&app, move |app| match frame.encode(selection) {
+        Ok(png) => delivery::send(
+            &app,
+            Submission {
+                project,
+                message,
+                request_id: uuid::Uuid::new_v4(),
+                png,
+            },
+            false,
+        ),
+        Err(_) => notice::show(
+            &app,
+            notice::Notice::plain("Couldn’t prepare this image", "Select the area again."),
+        ),
+    });
+    Ok(())
+}
