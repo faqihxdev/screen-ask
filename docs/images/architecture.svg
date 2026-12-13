@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="460" viewBox="0 0 1080 460" role="img" aria-labelledby="title desc">
+  <title id="title">ScreenAsk architecture</title>
+  <desc id="desc">The shortcut or tray starts a capture. The Rust desktop app passes a frozen frame to the overlay, renders the selection through capture-core, and sends the PNG and prompt through t3-client. Local T3 Code handles the model request. Replies appear in a notification.</desc>
+  <defs>
+    <style>
+      text { font: 16px 'Segoe UI', -apple-system, sans-serif; fill: #c4c4c4 }
+      .name { font-size: 20px; font-weight: 600; fill: #f5f5f5 }
+      .label { font-size: 15px; fill: #aaa; text-anchor: middle }
+      .node { fill: #171717; stroke: #404040; stroke-width: 1.5 }
+      .line { fill: none; stroke: #aaa; stroke-width: 1.8; stroke-linejoin: round; marker-end: url(#tip) }
+      .both { marker-start: url(#tip) }
+    </style>
+    <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M2 1 9 5 2 9" stroke="#aaa" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+    </marker>
+  </defs>
+  <rect width="1080" height="460" rx="16" fill="#0c0c0c"/>
+  <text x="32" y="42" class="name">ScreenAsk architecture</text>
+  <g>
+    <path class="line" d="M276 119H343V158H411"/>
+    <path class="line both" d="M276 247H411"/>
+    <path class="line" d="M443 285V296H343V375H276"/>
+    <path class="line both" d="M540 285V336"/>
+    <path class="line both" d="M669 183H804"/>
+    <path class="line both" d="M926 229V311"/>
+    <text class="label" x="343" y="102">Start capture</text>
+    <text class="label" x="343" y="217">Frame and</text>
+    <text class="label" x="343" y="236">selection</text>
+    <text class="label" x="343" y="401">Run status</text>
+    <text class="label" x="736" y="150">Prompt, PNG,</text>
+    <text class="label" x="736" y="169">and project</text>
+    <text class="label" x="736" y="208">Reply</text>
+    <text x="555" y="316">Crop and ink</text>
+    <text x="940" y="265">Local MCP</text>
+    <text x="940" y="285">and upload</text>
+  </g>
+  <rect class="node" x="32" y="72" width="244" height="94" rx="12"/>
+  <text class="name" x="51" y="111">Shortcut or tray</text>
+  <text x="51" y="138">Windows and macOS</text>
+  <rect class="node" x="32" y="200" width="244" height="94" rx="12"/>
+  <text class="name" x="51" y="239">Capture overlay</text>
+  <text x="51" y="266">Area, pen, and prompt</text>
+  <rect class="node" x="32" y="328" width="244" height="94" rx="12"/>
+  <text class="name" x="51" y="367">Notifications</text>
+  <text x="51" y="394">Preview, open, or retry</text>
+  <rect x="411" y="104" width="258" height="181" rx="12" fill="#202020" stroke="#727272" stroke-width="1.5"/>
+  <g transform="translate(434 130)" fill="none" stroke="white" stroke-linecap="round" stroke-width="3">
+    <path d="M0 7V3Q0 0 3 0H7M12 19H16Q19 19 19 16V12"/>
+    <circle cx="9.5" cy="9.5" r="1.5" fill="white"/>
+  </g>
+  <text class="name" x="466" y="147">ScreenAsk</text>
+  <text x="433" y="178">Rust desktop app · Tauri 2</text>
+  <path d="M433 196H647" stroke="#454545"/>
+  <text x="433" y="224">Capture one display</text>
+  <text x="433" y="251">Manage windows and runs</text>
+  <rect class="node" x="411" y="336" width="258" height="86" rx="12"/>
+  <text class="name" x="432" y="371">capture-core</text>
+  <text x="432" y="398">Render the selected PNG</text>
+  <rect class="node" x="804" y="104" width="244" height="125" rx="12"/>
+  <text class="name" x="825" y="142">t3-client</text>
+  <text x="825" y="173">Pair and list projects</text>
+  <text x="825" y="199">Launch and follow threads</text>
+  <rect class="node" x="804" y="311" width="244" height="111" rx="12"/>
+  <text class="name" x="825" y="349">T3 Code</text>
+  <text x="825" y="377">Local desktop app</text>
+  <text x="825" y="401">Configured model provider</text>
+</svg>

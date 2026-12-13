@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="504" viewBox="0 0 960 504" role="img" aria-labelledby="title desc">
+  <title id="title">From a flight itinerary to a T3 reply</title>
+  <desc id="desc">ScreenAsk freezes a trip to Tokyo. A selection frames the flight, a pen circles the 17:30 arrival, and a question goes to Scratch. T3 replies that there are 90 minutes before dinner at 7 pm.</desc>
+  <defs>
+    <style>
+      text { font-family: 'Segoe UI', -apple-system, system-ui, sans-serif }
+      .semibold { font-weight: 600 }
+      .panel { fill: #000; stroke: #595959; filter: url(#shadow) }
+      .icon { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none }
+      .caption { fill: #ededed; font-size: 16px }
+      .key { text-anchor: middle; font: 600 14px 'Segoe UI', system-ui, sans-serif }
+      @media (prefers-reduced-motion: no-preference) {
+        .loop { animation: var(--motion) 12s linear -7.25s infinite }
+        @keyframes tools { 0%,5%,68%,100% { opacity:0 } 5.5%,67% { opacity:1 } }
+        @keyframes select { 0%,10% { transform:scale(0); animation-timing-function:ease-in-out } 23%,100% { transform:scale(1) } }
+        @keyframes bottom { 0%,10% { transform:translateY(0); animation-timing-function:ease-in-out } 23%,100% { transform:translateY(110px) } }
+        @keyframes right { 0%,10% { transform:translateX(0); animation-timing-function:ease-in-out } 23%,100% { transform:translateX(752px) } }
+        @keyframes handles { 0%,10%,30%,100% { opacity:0 } 11%,29% { opacity:1 } }
+        @keyframes prompt { 0%,23% { opacity:0 } 24%,100% { opacity:1 } }
+        @keyframes pen { 0%,29% { opacity:0 } 30%,100% { opacity:1 } }
+        @keyframes ink { 0%,32% { stroke-dashoffset:1 } 43%,100% { stroke-dashoffset:0 } }
+        @keyframes placeholder { 0%,44% { opacity:1 } 45%,100% { opacity:0 } }
+        @keyframes type { 0%,44% { transform:scaleX(0); animation-timing-function:steps(42,end) } 58%,100% { transform:scaleX(1) } }
+        @keyframes arrow { 0%,44% { opacity:.32 } 45%,100% { opacity:1 } }
+        @keyframes start { 0%,69%,79%,100% { opacity:0 } 70%,78% { opacity:1 } }
+        @keyframes reply { 0%,79%,98%,100% { opacity:0 } 80%,97% { opacity:1 } }
+        @keyframes first { 0%,23% { opacity:1 } 23.1%,100% { opacity:0 } }
+        @keyframes second { 0%,23%,44.1%,100% { opacity:0 } 23.1%,44% { opacity:1 } }
+        @keyframes third { 0%,44%,68.1%,100% { opacity:0 } 44.1%,68% { opacity:1 } }
+        @keyframes fourth { 0%,68% { opacity:0 } 68.1%,100% { opacity:1 } }
+      }
+    </style>
+    <filter id="shadow" x="-20%" y="-40%" width="140%" height="190%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity=".42"/>
+    </filter>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#181c23"/><stop offset="1" stop-color="#48505a"/>
+    </linearGradient>
+    <clipPath id="window"><rect width="960" height="448" rx="15"/></clipPath>
+    <mask id="shade" maskUnits="userSpaceOnUse" x="0" y="0" width="960" height="448">
+      <rect width="960" height="448" fill="white"/>
+      <g transform="translate(104 165)">
+        <rect class="loop" style="--motion:select" width="752" height="110" fill="black"/>
+      </g>
+    </mask>
+    <clipPath id="question"><rect class="loop" style="--motion:type" width="374" height="28"/></clipPath>
+    <path id="circle" pathLength="1" d="M765 182C717 177 678 190 680 206S721 235 763 230 822 214 815 200 779 180 738 183"/>
+    <g id="plane" fill="currentColor">
+      <path d="M-17-1.5 -22-9H-18L-10-3H-3L-11-20H-5L8-3H18Q28 0 18 3H8L-5 20H-11L-3 3H-10L-18 9H-22L-17 1.5Z"/>
+    </g>
+    <g id="toast">
+      <rect width="388" height="130" rx="21" class="panel"/>
+      <g transform="translate(22 20)" fill="none" stroke="#fff" stroke-width="2.7" stroke-linecap="round">
+        <path d="M0 6V3Q0 0 3 0H6M10 16H13Q16 16 16 13V10"/>
+        <circle cx="8" cy="8" r="1.1" fill="white"/>
+      </g>
+      <path class="icon" d="m355 22 11 11m0-11-11 11" color="#ccc"/>
+      <rect x="307" y="80" width="66" height="36" fill="white" rx="18"/>
+      <text x="340" y="103" class="key" fill="black">Open</text>
+    </g>
+  </defs>
+
+  <g clip-path="url(#window)">
+    <rect width="960" height="448" fill="#17191c"/>
+    <rect y="41" width="960" height="184" fill="url(#sky)"/>
+    <use href="#plane" transform="translate(29 21) rotate(-26) scale(.43)" color="#eee"/>
+    <text x="50" y="26" font-size="15" fill="#eee" class="semibold">My trips</text>
+    <path d="M845 21h12m30-5h10v10h-10zM929 16l10 10m0-10-10 10" fill="none" stroke="#9fa2a5" stroke-width="1.3"/>
+    <circle cx="705" cy="104" r="30" fill="#e8e5dc"/>
+    <path d="M334 161Q465 143 555 75L587 75Q646 123 765 154V175H334" fill="#616974"/>
+    <path d="M498 113Q526 97 555 75H587L638 110 597 96 603 104 582 96 566 113 570 99 549 108 553 98Z" fill="#d9dce0"/>
+    <path d="M0 149H21V123H45V140H65V156H355V139H384V128H402V144H433V136H462V150H493V131H515V118H538V142H578V136H591V125H609V157H626V126H642V134H658V116H672V151H700V137H715V147H750V121H763V132H785V161H864V119H893V102H916V128H937V111H960V225H0Z" fill="#23272e"/>
+    <g stroke="#b1b6bd" fill="none" stroke-width="3">
+      <path d="M798 161Q824 123 824 79Q824 123 850 161M824 79V52M815 105H833M808 136H840M818 81H830"/>
+      <path d="M817 107L834 134H814L829 108M810 136L842 156M838 136L806 156" stroke-width="1.7"/>
+    </g>
+    <text x="81" y="98" font-weight="650" fill="#fff" font-size="35">Tokyo</text>
+    <text x="82" y="128" fill="#e2e5ea" font-size="16">Sunday, 21 February · SA 631</text>
+
+    <rect x="76" y="150" width="808" height="140" rx="16" fill="#f4f5f6"/>
+    <g fill="#1e242c" text-anchor="middle">
+      <g font-size="37" class="semibold">
+        <text x="212" y="218">09:25</text><text x="748" y="218">17:30</text>
+      </g>
+      <g font-size="16">
+        <text x="212" y="251">Singapore · SIN</text><text x="748" y="251">Tokyo · HND</text>
+        <text x="480" y="251">7 h 05 min</text>
+      </g>
+      <path d="M331 206H444M516 206H629" stroke="#747a81" stroke-width="2" stroke-dasharray="4 5"/>
+      <circle cx="331" cy="206" r="4"/><circle cx="629" cy="206" r="4"/>
+      <use href="#plane" transform="translate(480 206) scale(.82)" color="#1e242c"/>
+    </g>
+    <g font-size="16" fill="#eee" class="semibold">
+      <text x="83" y="337">Flight details</text>
+      <path d="M81 355H879" stroke="#393c40"/>
+      <text x="83" y="411">Seat 24A</text><text x="332" y="411">Economy</text><text x="577" y="411">1 checked bag</text>
+    </g>
+    <g font-size="14" fill="#abaeb3">
+      <text x="83" y="386">Seat selection</text><text x="332" y="386">Cabin</text><text x="577" y="386">Baggage</text>
+    </g>
+
+    <g class="loop" style="--motion:tools">
+      <rect width="960" height="448" fill="#000" opacity=".53" mask="url(#shade)"/>
+      <g transform="translate(104 165)">
+        <rect class="loop" style="--motion:select" width="752" height="110" fill="none" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+        <g class="loop" style="--motion:handles" opacity="0" fill="white" stroke="#555">
+          <circle r="6"/>
+          <g class="loop" style="--motion:right"><circle r="6"/><circle r="6" class="loop" style="--motion:bottom"/></g>
+          <circle r="6" class="loop" style="--motion:bottom"/>
+        </g>
+      </g>
+      <g transform="translate(277 20)" font-size="15" class="semibold">
+        <rect width="406" height="52" rx="20" class="panel"/>
+        <rect x="8" y="8" width="82" height="36" rx="12" fill="#fff"/>
+        <path class="icon" d="M22 23v-5h5m6 0h5v5m0 6v5h-5m-6 0h-5v-5"/>
+        <text x="46" y="31">Area</text>
+        <g color="white" fill="#fff">
+          <path class="icon" d="M105 19h18v12h-18zM114 32v3m-4 0h8M295 20l-6 6 6 6m-5-6h10q7 0 7 8M322 18l16 16m-10-15q7-1 12 7l-2 3m-15-7-3 4q5 8 14 6M374 20l12 12m0-12-12 12"/>
+          <text x="131" y="31">Screen</text>
+          <path d="M195 16v20m164-20v20" stroke="#444"/>
+        </g>
+        <defs>
+          <g id="penLabel">
+            <path class="icon" d="m217 28-1 6 6-1 11-11q0-5-5-5zm8-8 5 5"/>
+            <text x="240" y="31" fill="currentColor">Pen</text>
+          </g>
+        </defs>
+        <use href="#penLabel" color="white"/>
+        <g class="loop" style="--motion:pen">
+          <rect x="8" y="8" width="82" height="36" rx="12" fill="#151515" stroke="#717171"/>
+          <path class="icon" color="white" d="M22 23v-5h5m6 0h5v5m0 6v5h-5m-6 0h-5v-5"/>
+          <text x="46" y="31" fill="white">Area</text>
+          <rect x="204" y="8" width="72" height="36" rx="12" fill="white"/>
+          <use href="#penLabel" color="black"/>
+        </g>
+      </g>
+      <g fill="none" stroke-linecap="round" stroke-dasharray="1 1">
+        <use class="loop" style="--motion:ink" href="#circle" stroke="black" stroke-width="7"/>
+        <use class="loop" style="--motion:ink" href="#circle" stroke="white" stroke-width="4"/>
+      </g>
+      <g transform="translate(238 294)">
+        <g class="loop" style="--motion:prompt">
+          <rect width="484" height="104" rx="22" class="panel"/>
+          <g transform="translate(20 14)" font-size="16">
+            <text class="loop" style="--motion:placeholder" opacity="0" y="21" fill="#aaa">Ask T3 about this selection…</text>
+            <text clip-path="url(#question)" y="21" fill="white">How long do I have before my 7 pm dinner?</text>
+          </g>
+          <rect x="13" y="56" width="118" height="36" rx="18" fill="#141414" stroke="#424242"/>
+          <path class="icon" color="#ddd" d="M26 68h6l2 2h8v10H26ZM107 72l4 4 4-4"/>
+          <text x="50" y="79" font-size="14" class="semibold" fill="white">Scratch</text>
+          <text x="286" y="79" font-size="13" fill="#aaa">Shift + Enter for newline</text>
+          <g class="loop" style="--motion:arrow">
+            <circle cx="453" cy="74" r="18" fill="white"/>
+            <path class="icon" d="M453 81V67m-6 6 6-6 6 6"/>
+          </g>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(554 300)" fill="white" font-size="15">
+      <g class="loop" style="--motion:start" opacity="0">
+        <use href="#toast"/>
+        <text x="50" y="33" class="semibold">Started in Scratch</text>
+        <text x="19" y="64" fill="#ccc">How long do I have before my 7 pm dinner?</text>
+      </g>
+      <g class="loop" style="--motion:reply" opacity="0">
+        <use href="#toast"/>
+        <text x="50" y="33" class="semibold">T3 replied</text>
+        <text x="19" y="64" fill="#ccc">You have 90 minutes from landing to dinner.</text>
+      </g>
+    </g>
+  </g>
+  <rect x=".5" y=".5" width="959" height="447" rx="15" stroke="#393939" fill="none"/>
+  <rect y="458" width="960" height="46" rx="10" fill="#101010"/>
+  <g class="caption">
+    <g class="loop" style="--motion:first" opacity="0">
+      <rect x="11" y="466" width="138" height="30" rx="6" fill="#eee"/>
+      <text class="key" x="80" y="486" fill="#111">Win + Shift + D</text>
+      <text x="166" y="487">Freeze the display and drag around the flight.</text>
+    </g>
+    <g class="loop" style="--motion:second" opacity="0">
+      <rect x="11" y="466" width="62" height="30" rx="6" fill="#eee"/>
+      <text class="key" x="42" y="486" fill="#111">Pen</text>
+      <text x="90" y="487">Circle the arrival time.</text>
+    </g>
+    <g class="loop" style="--motion:third">
+      <rect x="11" y="466" width="70" height="30" rx="6" fill="#eee"/>
+      <text class="key" x="46" y="486" fill="#111">Enter</text>
+      <text x="98" y="487">Send the marked selection and question to Scratch.</text>
+    </g>
+    <g class="loop" style="--motion:fourth" opacity="0">
+      <rect x="11" y="466" width="68" height="30" rx="6" fill="#eee"/>
+      <text class="key" x="45" y="486" fill="#111">Open</text>
+      <text x="96" y="487">Read the preview or continue in the T3 thread.</text>
+    </g>
+  </g>
+</svg>
