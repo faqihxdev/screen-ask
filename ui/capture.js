@@ -21,6 +21,10 @@ function positionTools() {
   if (!rect || whole()) return;
   const {x,y,w,h} = rect;
   const bar = toolbar.getBoundingClientRect();
+  if (y+h < 155 && y < bar.bottom+14 && x < bar.right && x+w > bar.left) {
+    toolbar.style.top = px(y+h+16);
+    return;
+  }
   if (![y,y+h].some(v => v >= bar.top-14 && v <= bar.bottom+14)) return;
   const half = bar.width / 2;
   const gap = half + 15;
@@ -38,6 +42,7 @@ function layout() {
   const {x,y,w,h} = rect;
   Object.assign(box.style, { left:px(x), top:px(y), width:px(w), height:px(h) });
   box.classList.toggle("full", whole());
+  box.classList.toggle("tiny", w < 40 || h < 40);
   const [, , rw,rh] = bounds();
   $("#size").value = rw + " × " + rh;
   $("#size").hidden = !gesture || pen || w < 120 || h < 48;
@@ -64,9 +69,29 @@ function layout() {
   picker.style.top = up ? "auto" : "calc(100% + 8px)";
   picker.style.bottom = up ? "calc(100% + 8px)" : "auto";
 }
+function visibleStroke(line) {
+  const [, ,w,h] = bounds();
+  const radius = 3.5*sx();
+  // A pen segment can cross the crop even when both endpoints are outside.
+  return line.some(([x,y],i) => {
+    const [a,b] = line[Math.max(0,i-1)];
+    let start = 0, end = 1;
+    for (const [origin,delta,limit] of [[a,x-a,w],[b,y-b,h]]) {
+      if (!delta) {
+        if (origin < -radius || origin > limit+radius) return false;
+        continue;
+      }
+      const near = (-radius-origin)/delta, far = (limit+radius-origin)/delta;
+      start = Math.max(start,Math.min(near,far));
+      end = Math.min(end,Math.max(near,far));
+      if (start > end) return false;
+    }
+    return true;
+  });
+}
 function tools() {
   $("#pen").disabled = !rect;
-  $("#undo").disabled = !rect || !strokes.length;
+  $("#undo").disabled = !rect || !strokes.some(visibleStroke);
   for (const [id, state] of [["area",!whole()],["full",whole()],["pen",pen]]) {
     $("#"+id).setAttribute("aria-pressed", Boolean(state));
   }
@@ -113,7 +138,9 @@ function redraw() {
   strokes.forEach(paint);
 }
 function undo() {
-  strokes.pop();
+  const index = strokes.findLastIndex(visibleStroke);
+  if (index < 0) return;
+  strokes.splice(index,1);
   redraw();
   tools();
   promptBox.focus();
@@ -308,7 +335,14 @@ document.onkeydown = e => {
   if (!picker.hidden) {
     if (["ArrowDown","ArrowUp","Enter","Escape","Tab"].includes(e.key)) {
       e.preventDefault();
-      if (e.key === "Enter") list.children[active]?.click();
+      if (e.key === "Enter") {
+        const option = list.children[active];
+        if (!option || e.repeat) return;
+        const row = option.getBoundingClientRect(), viewport = list.getBoundingClientRect();
+        if (row.bottom <= viewport.top || row.top >= viewport.bottom) {
+          highlight(active);
+        } else option.click();
+      }
       else if (e.key.startsWith("Arrow")) highlight(active + (e.key==="ArrowDown" ? 1 : -1));
       else closePicker();
     }
@@ -332,7 +366,7 @@ document.onkeydown = e => {
     e.preventDefault(); $("#full").click();
   } else if (e.target === promptBox && e.key === "Enter" && !e.shiftKey) {
     e.preventDefault(); if (!e.repeat) $("#send").click();
-  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && rect && strokes.length && (inkEditedLast || e.target !== promptBox)) {
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !$("#undo").disabled && (inkEditedLast || e.target !== promptBox)) {
     e.preventDefault(); undo();
   }
 };
@@ -351,7 +385,7 @@ form.onsubmit = async e => {
   $("[role=alert]").hidden = true;
   sending = $("#send").disabled = true;
   try {
-    await invoke("submit", {selection:{rect:bounds(),strokes,scale:sx()},message,project:target});
+    await invoke("submit", {selection:{rect:bounds(),strokes:strokes.filter(visibleStroke),scale:sx()},message,project:target});
   } catch (error) {
     sending = $("#send").disabled = false;
     const alert = $("[role=alert]");

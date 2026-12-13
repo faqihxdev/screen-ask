@@ -8,6 +8,11 @@ nav:has(#pen[aria-pressed=true]) :is(#area,#full)[aria-pressed=true] {
   background:#151515; color:white; box-shadow:inset 0 0 0 1px #717171
 }
 #selection i { position:absolute; width:12px; height:12px; background:white; border-radius:50%; box-shadow:0 0 0 1px #0009 }
+#selection.tiny i { width:8px; height:8px }
+#selection.tiny [data-edge^=n] { top:-8px }
+#selection.tiny [data-edge^=s] { bottom:-8px }
+#selection.tiny [data-edge$=w] { left:-8px }
+#selection.tiny [data-edge$=e] { right:-8px }
 [data-edge^=n] { top:-6px }
 [data-edge^=s] { bottom:-6px }
 [data-edge$=w] { left:-6px }
@@ -23,7 +28,7 @@ nav { top:20px; border-radius:20px; gap:4px; padding:7px }
 .divider { height:19px; width:1px; background:#393939; margin:0 3px }
 #undo,#hide { padding:0 }
 body.clear nav, body.clear form, body.clear #help { visibility:hidden }
-#restore { pointer-events:none }
+#help,#restore { pointer-events:none }
 main { outline:none }
 form [role=alert] { border-top:1px solid #555; margin-top:10px; padding:10px 6px 2px; font-weight:550 }
 aside { bottom:32px; padding:10px 18px; border-radius:15px; gap:5px; font-weight:500 }

@@ -44,6 +44,7 @@ impl Notice {
 pub struct Queue {
     items: VecDeque<Notice>,
     visible: bool,
+    activate: bool,
 }
 
 pub fn show(app: &AppHandle, notice: Notice) {
@@ -100,6 +101,12 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
     if let Some(controls) = app.try_state::<crate::menu::Controls>() {
         let _ = controls.review.set_enabled(true);
     }
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            worker(&handle, |app| advance(&app));
+        }
+    });
     Ok(())
 }
 
@@ -122,24 +129,44 @@ pub async fn resolve(app: AppHandle, window: WebviewWindow, act: bool) {
     if window.label() != "notice" {
         return;
     }
+    app.state::<State>().notices.lock().unwrap().activate = act;
     let _ = window.destroy();
-    let _ = app
-        .state::<crate::menu::Controls>()
-        .review
-        .set_enabled(false);
+}
+
+pub fn connect(app: &AppHandle) {
     let state = app.state::<State>();
-    let current = {
+    let prompted = state
+        .notices
+        .lock()
+        .unwrap()
+        .items
+        .front()
+        .is_some_and(|n| matches!(n.action, Action::Connect));
+    if prompted && let Some(window) = app.get_webview_window("notice") {
+        state.notices.lock().unwrap().activate = true;
+        let _ = window.destroy();
+    } else {
+        delivery::refresh(app, true);
+    }
+}
+
+fn advance(app: &AppHandle) {
+    if let Some(controls) = app.try_state::<crate::menu::Controls>() {
+        let _ = controls.review.set_enabled(false);
+    }
+    let state = app.state::<State>();
+    let (act, current) = {
         let mut queue = state.notices.lock().unwrap();
         queue.visible = false;
-        queue.items.pop_front()
+        (std::mem::take(&mut queue.activate), queue.items.pop_front())
     };
     if act && let Some(n) = current {
         match n.action {
-            Action::Open(link) => delivery::open(&app, link),
-            Action::Connect => delivery::refresh(&app, true),
-            Action::Retry(req, auth) => delivery::send(&app, req, auth),
+            Action::Open(link) => delivery::open(app, link),
+            Action::Connect => delivery::refresh(app, true),
+            Action::Retry(req, auth) => delivery::send(app, req, auth),
             Action::None => (),
         }
     }
-    resume(&app);
+    resume(app);
 }

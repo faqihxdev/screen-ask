@@ -169,6 +169,9 @@ pub async fn reveal(app: AppHandle, window: WebviewWindow, loaded: bool) -> Resu
                 &app,
                 notice::Notice::plain("Test", "Synthetic notification"),
             );
+            notice::show(&app, notice::Notice::plain("Second", "Queued reply"));
+        } else if notice::content(app.clone(), window.clone())?.0 == "Test" {
+            notice::resolve(app, window, false).await;
         } else {
             app.exit(0);
         }

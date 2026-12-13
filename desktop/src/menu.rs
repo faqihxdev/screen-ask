@@ -108,7 +108,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 std::thread::sleep(std::time::Duration::from_millis(180));
                 capture::start(&app);
             }),
-            "connect" => delivery::refresh(app, true),
+            "connect" => notice::connect(app),
             "review" => {
                 if !crate::is_active(app)
                     && let Some(window) = app.get_webview_window("notice")
