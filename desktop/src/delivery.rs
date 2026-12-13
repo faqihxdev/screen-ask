@@ -172,11 +172,13 @@ fn follow(app: &AppHandle, launch: Launch) {
         for i in 0..720 {
             std::thread::sleep(Duration::from_secs(if i < 10 { 2 } else { 10 }));
             let update = client.read(&launch)?;
-            let title = match update.status.as_str() {
+            let title: String = match update.status.as_str() {
                 "preparing" | "queued" | "running" | "starting" => continue,
                 "completed" => "T3 replied".into(),
                 "waiting" => "T3 needs your input".into(),
-                other => format!("Thread {other}"),
+                "failed" => "T3 couldn’t finish the task".into(),
+                "cancelled" => "Thread cancelled".into(),
+                _ => "Thread stopped".into(),
             };
             return Ok((
                 title,

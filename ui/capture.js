@@ -18,7 +18,7 @@ function bounds() {
 function positionTools() {
   toolbar.style.left = "";
   toolbar.style.top = "";
-  if (!rect || whole() || pen) return;
+  if (!rect || whole()) return;
   const {x,y,w,h} = rect;
   const bar = toolbar.getBoundingClientRect();
   if (![y,y+h].some(v => v >= bar.top-14 && v <= bar.bottom+14)) return;
@@ -43,12 +43,20 @@ function layout() {
   $("#size").hidden = !gesture || pen || w < 120 || h < 48;
   if (form.hidden) return;
   const fw = form.offsetWidth, fh = form.offsetHeight;
-  const left = clamp(x + (w-fw)/2, 12, innerWidth-fw-12);
+  let left = clamp(x + (w-fw)/2, 12, innerWidth-fw-12);
   const reserve = Math.max(fh, Math.min(150, innerHeight*.24)+72);
   const toolbarBottom = toolbar.getBoundingClientRect().bottom;
   const under = Math.max(toolbarBottom+12, y+h+14);
-  const top = under+reserve <= innerHeight-12 ? under :
-    y-reserve-14 >= 84 ? y-fh-14 : innerHeight-fh-20;
+  let top;
+  if (under+reserve <= innerHeight-12) top = under;
+  else if (y-reserve-14 >= toolbarBottom+12) top = y-fh-14;
+  else if (x+w+14+fw <= innerWidth-12 || x-fw-14 >= 12) {
+    left = x+w+14+fw <= innerWidth-12 ? x+w+14 : x-fw-14;
+    top = clamp(y, toolbarBottom+12, innerHeight-reserve-12);
+  } else {
+    top = innerHeight-fh-20;
+    if (!whole() && y+h >= top-10 && y+h <= top+fh+10) top = y+h-fh-20;
+  }
   Object.assign(form.style, { left:px(left), top:px(top) });
   const above = top-toolbarBottom-20;
   const below = innerHeight-top-fh-20, up = above > below;
@@ -140,7 +148,12 @@ document.addEventListener("click", e => {
     if (rect) promptBox.focus();
   }
 }, true);
-$("#pen").onclick = () => { pen = !pen; tools(); promptBox.focus(); };
+$("#pen").onclick = () => {
+  if (pen) return leavePen();
+  pen = true;
+  tools();
+  promptBox.focus();
+};
 $("#undo").onclick = undo;
 $("#close").onclick = () => invoke("cancel");
 function point(e) {
@@ -187,16 +200,19 @@ surface.onpointermove = e => {
     paint(line.slice(-2));
   } else if (mode === "move") {
     rect = {...old,x:clamp(old.x+a-x,0,innerWidth-old.w),y:clamp(old.y+b-y,0,innerHeight-old.h)};
-    box.classList.add("moving");
-    marks.style.transform = "translate(" + px(old.x-rect.x) + "," + px(old.y-rect.y) + ")";
   } else {
     rect = {x:Math.min(x,a),y:Math.min(y,b),w:Math.abs(x-a),h:Math.abs(y-b)};
     box.hidden = false;
   }
+  if ((mode === "move" || mode === "resize") && strokes.length) {
+    marks.style.width = px(old.w);
+    marks.style.height = px(old.h);
+    marks.style.transform = "translate(" + px(old.x-rect.x) + "," + px(old.y-rect.y) + ")";
+  }
   if (!pen) layout();
 };
 function resetPreview() {
-  box.classList.remove("moving");
+  marks.style.width = marks.style.height = "";
   marks.style.transform = "";
 }
 function abortGesture() {
@@ -229,14 +245,14 @@ function closePicker() {
   destination.setAttribute("aria-expanded","false");
   promptBox.focus();
 }
-function highlight(index) {
+function highlight(index, scroll = true) {
   if (!list.children.length) return;
   active = (index + list.children.length) % list.children.length;
   list.querySelector(".active")?.classList.remove("active");
   const item = list.children[active];
   item.classList.add("active");
   search.setAttribute("aria-activedescendant", item.id);
-  item.scrollIntoView({block:"nearest"});
+  if (scroll) item.scrollIntoView({block:"nearest"});
 }
 function scrollHint() {
   list.classList.toggle("more", list.scrollHeight-list.scrollTop > list.clientHeight+1);
@@ -259,7 +275,7 @@ function populate() {
       $("#project span").textContent = destination.title = p.title;
       closePicker();
     };
-    option.onpointermove = () => highlight(Number(option.id.slice(7)));
+    option.onpointermove = () => highlight(Number(option.id.slice(7)), false);
     list.append(option);
   }
   $("section p").hidden = !!list.children.length;
@@ -304,6 +320,14 @@ document.onkeydown = e => {
     return pen ? leavePen() : $("#close").click();
   }
   if (gesture) return;
+  if (e.key === "Tab" && !document.body.classList.contains("clear")) {
+    const focusable = [...document.querySelectorAll("button:enabled,textarea")].filter(el => el.offsetWidth);
+    const first = focusable[0], last = focusable.at(-1);
+    if ((!e.shiftKey && e.target === last) || (e.shiftKey && e.target === first)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
+  }
   if (!rect && e.code === "Space" && !e.target.closest("button")) {
     e.preventDefault(); $("#full").click();
   } else if (e.target === promptBox && e.key === "Enter" && !e.shiftKey) {
@@ -351,6 +375,7 @@ async function initialize() {
 }
 initialize().catch(async () => {
   ready = false;
+  $("#area").setAttribute("aria-pressed", "false");
   document.querySelectorAll("nav button:not(#close)").forEach(b => b.disabled = true);
   $("#help").textContent = "Couldn’t load this screen. Press Esc and try again.";
   await invoke("reveal", {loaded:false});

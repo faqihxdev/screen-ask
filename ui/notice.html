@@ -7,10 +7,10 @@
 <script defer src="common.js"></script>
 <script defer src="notice.js"></script>
 <body>
-<article class="panel" role="status">
-  <button id="action" class="primary" hidden></button>
-  <header><svg class="brand"><path d="M4 10V6q0-2 2-2h4m4 16h4q2 0 2-2v-4"/><circle cx="12" cy="12" r="2.5"/></svg><strong></strong>
-  <button class="close" aria-label="Dismiss notification"></button></header>
+<article class="panel" role="status" aria-labelledby="title">
+  <header><svg class="brand"><path d="M4 10V6q0-2 2-2h4m4 16h4q2 0 2-2v-4"/><circle cx="12" cy="12" r="2.5"/></svg><strong id="title"></strong></header>
   <p></p>
+  <button id="action" class="primary" hidden></button>
+  <button class="close" aria-label="Dismiss notification"></button>
 </article>
 </body></html>
