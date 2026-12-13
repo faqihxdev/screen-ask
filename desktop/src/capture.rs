@@ -24,14 +24,21 @@ pub fn start(app: &AppHandle) {
             let _ = popup.hide();
             std::thread::sleep(std::time::Duration::from_millis(70));
         }
-        if let Err(error) = begin(&app) {
+        if begin(&app).is_err() {
             if let Some(window) = app.get_webview_window("capture") {
                 let _ = window.destroy();
             }
             finish(&app);
             notice::show(
                 &app,
-                notice::Notice::plain("Capture unavailable", error.to_string()),
+                notice::Notice::plain(
+                    "Capture unavailable",
+                    if cfg!(target_os = "macos") {
+                        "Allow Screen Recording in Privacy & Security. Reopen ScreenAsk and try again."
+                    } else {
+                        "Move the pointer to an active display and try again."
+                    },
+                ),
             );
         }
     });

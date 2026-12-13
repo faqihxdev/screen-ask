@@ -2,6 +2,7 @@
 const surface = $("main"), box = $("#selection"), marks = $("#marks");
 const form = $("form"), promptBox = $("textarea"), picker = $("section");
 const search = $("input"), list = $("#projects"), destination = $("#project");
+const toolbar = $("nav");
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
 const px = value => value + "px";
 let width, height, projects, target = null, active = 0;
@@ -14,7 +15,25 @@ function bounds() {
   const x = Math.round(rect.x * sx()), y = Math.round(rect.y * sy());
   return [x, y, Math.round((rect.x + rect.w) * sx()) - x, Math.round((rect.y + rect.h) * sy()) - y];
 }
+function positionTools() {
+  toolbar.style.left = "";
+  toolbar.style.top = "";
+  if (!rect || whole() || pen) return;
+  const {x,y,w,h} = rect;
+  const bar = toolbar.getBoundingClientRect();
+  if (![y,y+h].some(v => v >= bar.top-14 && v <= bar.bottom+14)) return;
+  const half = bar.width / 2;
+  const gap = half + 15;
+  const center = innerWidth / 2;
+  const safe = [center, x-gap, x+gap, x+w-gap, x+w+gap]
+    .filter(v => v >= half+12 && v <= innerWidth-half-12 &&
+      Math.abs(v-x) >= gap && Math.abs(v-x-w) >= gap)
+    .sort((a,b) => Math.abs(a-center)-Math.abs(b-center));
+  if (safe.length) toolbar.style.left = px(safe[0]);
+  else toolbar.style.top = px(y+h < 155 ? y+h+16 : y+16);
+}
 function layout() {
+  if (!gesture) positionTools();
   if (!rect) return;
   const {x,y,w,h} = rect;
   Object.assign(box.style, { left:px(x), top:px(y), width:px(w), height:px(h) });
@@ -26,11 +45,12 @@ function layout() {
   const fw = form.offsetWidth, fh = form.offsetHeight;
   const left = clamp(x + (w-fw)/2, 12, innerWidth-fw-12);
   const reserve = Math.max(fh, Math.min(150, innerHeight*.24)+72);
-  const under = Math.max(84, y+h+14);
+  const toolbarBottom = toolbar.getBoundingClientRect().bottom;
+  const under = Math.max(toolbarBottom+12, y+h+14);
   const top = under+reserve <= innerHeight-12 ? under :
     y-reserve-14 >= 84 ? y-fh-14 : innerHeight-fh-20;
   Object.assign(form.style, { left:px(left), top:px(top) });
-  const above = top-$("nav").getBoundingClientRect().bottom-20;
+  const above = top-toolbarBottom-20;
   const below = innerHeight-top-fh-20, up = above > below;
   picker.style.maxHeight = px(Math.min(344,Math.max(above,below)));
   picker.style.top = up ? "auto" : "calc(100% + 8px)";
@@ -93,6 +113,7 @@ function undo() {
 function leavePen() {
   pen = false;
   tools();
+  layout();
   (rect ? promptBox : surface).focus();
 }
 $("#area").onclick = () => whole() ? select(lastArea) : leavePen();
@@ -166,13 +187,20 @@ surface.onpointermove = e => {
     paint(line.slice(-2));
   } else if (mode === "move") {
     rect = {...old,x:clamp(old.x+a-x,0,innerWidth-old.w),y:clamp(old.y+b-y,0,innerHeight-old.h)};
+    box.classList.add("moving");
+    marks.style.transform = "translate(" + px(old.x-rect.x) + "," + px(old.y-rect.y) + ")";
   } else {
     rect = {x:Math.min(x,a),y:Math.min(y,b),w:Math.abs(x-a),h:Math.abs(y-b)};
     box.hidden = false;
   }
   if (!pen) layout();
 };
+function resetPreview() {
+  box.classList.remove("moving");
+  marks.style.transform = "";
+}
 function abortGesture() {
+  resetPreview();
   const {mode,old,id} = gesture;
   gesture = null;
   if (mode === "pen") strokes.pop();
@@ -185,11 +213,12 @@ function abortGesture() {
 surface.onpointercancel = () => { if (gesture) abortGesture(); };
 surface.onlostpointercapture = e => {
   if (!gesture || gesture.id !== e.pointerId) return;
+  resetPreview();
   const {mode,old} = gesture;
   gesture = null;
   if (!rect || rect.w < 4 || rect.h < 4) rect = old;
   if (mode === "pen") inkEditedLast = true;
-  if (mode === "resize" || mode === "new") anchorInk(old,rect);
+  if (mode !== "pen") anchorInk(old,rect);
   if (rect && strokes.length) redraw();
   tools();
   layout();
@@ -209,6 +238,10 @@ function highlight(index) {
   search.setAttribute("aria-activedescendant", item.id);
   item.scrollIntoView({block:"nearest"});
 }
+function scrollHint() {
+  list.classList.toggle("more", list.scrollHeight-list.scrollTop > list.clientHeight+1);
+}
+list.onscroll = scrollHint;
 function populate() {
   list.replaceChildren();
   search.removeAttribute("aria-activedescendant");
@@ -230,6 +263,7 @@ function populate() {
     list.append(option);
   }
   $("section p").hidden = !!list.children.length;
+  scrollHint();
   highlight(selected);
 }
 destination.onclick = () => {
@@ -274,7 +308,7 @@ document.onkeydown = e => {
     e.preventDefault(); $("#full").click();
   } else if (e.target === promptBox && e.key === "Enter" && !e.shiftKey) {
     e.preventDefault(); if (!e.repeat) $("#send").click();
-  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && rect && strokes.length && (inkEditedLast || !promptBox.value || e.target !== promptBox)) {
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && rect && strokes.length && (inkEditedLast || e.target !== promptBox)) {
     e.preventDefault(); undo();
   }
 };

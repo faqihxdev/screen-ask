@@ -2,7 +2,12 @@ main,#screen { position:fixed; inset:0; width:100%; height:100%; touch-action:no
 main { cursor:crosshair; background:black }
 main:not(:has(#selection:not([hidden]))) #screen { filter:brightness(.62) }
 #selection { position:absolute; box-shadow:0 0 0 1px white,0 0 0 2px #0009,0 0 0 200vmax #0008; cursor:move }
-#marks { width:100%; height:100%; display:block }
+#marks { width:100%; height:100%; display:block; pointer-events:none }
+#selection.moving { overflow:clip; overflow-clip-margin:0 }
+#selection.moving i { display:none }
+nav:has(#pen[aria-pressed=true]) :is(#area,#full)[aria-pressed=true] {
+  background:#151515; color:white; box-shadow:inset 0 0 0 1px #717171
+}
 #selection i { position:absolute; width:12px; height:12px; background:white; border-radius:50%; box-shadow:0 0 0 1px #0009 }
 [data-edge^=n] { top:-6px }
 [data-edge^=s] { bottom:-6px }
@@ -27,7 +32,8 @@ aside span,#hint { color:#aaa; font-weight:400 }
 kbd { font:500 12px system-ui; border:1px solid #595959; border-bottom-width:2px; padding:2px 7px; border-radius:6px; margin:0 2px; background:#202020 }
 form { position:fixed; width:min(484px,100vw - 24px); border-radius:22px; padding:14px 12px 11px }
 form:focus-within { border-color:#888 }
-textarea { display:block; padding:1px 6px 4px; width:100%; min-height:36px; max-height:min(150px,24vh); outline:0; resize:none; font-size:16px; line-height:23px; user-select:text }
+textarea { display:block; padding:2px 6px; width:100%; min-height:36px; max-height:142px; scroll-padding-block:8px; outline:0; resize:none; font-size:16px; line-height:23px; user-select:text }
+@media(max-height:600px){ textarea { max-height:96px } }
 textarea::placeholder,input::placeholder { color:#a6a6a6; opacity:1 }
 footer { display:flex; gap:10px; align-items:center; margin-top:7px }
 #project { max-width:55%; padding:0 10px; border:1px solid #383838; border-radius:22px; font-size:13px; background:#141414 }
@@ -43,6 +49,7 @@ footer { display:flex; gap:10px; align-items:center; margin-top:7px }
 section { position:absolute; left:0; border-radius:16px; width:min(340px,100%); padding:6px; display:flex; flex-direction:column }
 section input { outline:none; padding:10px; user-select:text; border-bottom:1px solid #333; margin-bottom:5px }
 #projects { overflow-y:auto; scrollbar-width:thin }
+#projects.more { mask-image:linear-gradient(black calc(100% - 25px),transparent); scroll-padding-bottom:25px }
 [role=option] { display:flex; align-items:center; border-radius:10px; padding:9px 12px; cursor:pointer; overflow-wrap:anywhere; gap:8px }
 [role=option].active { color:#000; background:white }
 [aria-selected=true]::after { content:"✓"; margin-left:auto }
