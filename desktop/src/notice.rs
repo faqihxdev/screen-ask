@@ -76,11 +76,14 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
     let screen = crate::capture::active_monitor(app)?;
     let bounds = screen.work_area();
     let scale = screen.scale_factor();
-    let width = 400f64.min(f64::from(bounds.size.width) / scale);
-    let height = 166.;
+    // The transparent inset in notice.css is part of the card's 18px screen margin.
+    let inset = 12_f64;
+    let margin = 18. - inset;
+    let width = (388. + 2. * inset).min(f64::from(bounds.size.width) / scale - 2. * margin);
+    let height = 152. + 2. * inset;
     let position = PhysicalPosition::new(
-        bounds.position.x + bounds.size.width as i32 - ((width + 12.) * scale) as i32,
-        bounds.position.y + bounds.size.height as i32 - ((height + 12.) * scale) as i32,
+        bounds.position.x + bounds.size.width as i32 - ((width + margin) * scale) as i32,
+        bounds.position.y + bounds.size.height as i32 - ((height + margin) * scale) as i32,
     );
     let window = WebviewWindowBuilder::new(app, "notice", WebviewUrl::App("notice.html".into()))
         .title("ScreenAsk")

@@ -2,7 +2,7 @@
 :root { color-scheme:dark; color:white; font:14px/1.4 system-ui, sans-serif; user-select:none }
 body { margin:0; overflow:hidden }
 [hidden] { display:none !important }
-.panel { background:#000; border:1px solid #505050; box-shadow:0 10px 34px #0004, 0 2px 5px #0003 }
+.panel { background:#000; border:1px solid #505050; box-shadow:0 2px 6px #0004, 0 1px 3px #0003 }
 button,input,textarea { font:inherit; color:inherit; background:none; border:none; margin:0 }
 button { display:inline-flex; justify-content:center; align-items:center; gap:7px; min-height:36px; min-width:36px; cursor:pointer; border-radius:12px; padding:0 11px; font-weight:550 }
 button:not(:disabled):hover { background:#292929 }
