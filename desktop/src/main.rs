@@ -42,18 +42,22 @@ fn main() {
             .setup(|app| {
                 #[cfg(target_os = "macos")]
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-                *app.state::<State>().frame.lock().unwrap() = Some(capture_core::Frame {
-                    width: 1920,
-                    height: 1080,
-                    rgba: vec![255; 1920 * 1080 * 4],
-                });
-                tauri::WebviewWindowBuilder::new(
-                    app,
-                    "capture",
-                    tauri::WebviewUrl::App("index.html".into()),
-                )
-                .visible(false)
-                .build()?;
+                let monitor = match std::env::args_os().nth(2) {
+                    Some(index) => app
+                        .available_monitors()?
+                        .into_iter()
+                        .nth(index.to_string_lossy().parse()?)
+                        .ok_or("Invalid display index")?,
+                    None => capture::active_monitor(app.handle())?,
+                };
+                app.manage(monitor.clone());
+                let size = monitor.size();
+                let frame = capture_core::Frame {
+                    width: size.width,
+                    height: size.height,
+                    rgba: vec![255; size.width as usize * size.height as usize * 4],
+                };
+                capture::open_overlay(app.handle(), monitor, frame)?;
                 std::thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_secs(20));
                     std::process::exit(2);

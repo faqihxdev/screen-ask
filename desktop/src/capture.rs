@@ -90,6 +90,10 @@ fn begin(app: &AppHandle) -> Result<()> {
     for p in frame.rgba.as_chunks_mut::<4>().0 {
         p[3] = 255;
     }
+    open_overlay(app, monitor, frame)
+}
+
+pub fn open_overlay(app: &AppHandle, monitor: tauri::Monitor, frame: Frame) -> Result<()> {
     *app.state::<State>().frame.lock().unwrap() = Some(frame);
     let window = WebviewWindowBuilder::new(app, "capture", WebviewUrl::App("index.html".into()))
         .title("ScreenAsk")
@@ -104,12 +108,14 @@ fn begin(app: &AppHandle) -> Result<()> {
         .build()?;
     #[cfg(windows)]
     {
+        disable_transitions(&window)?;
         window.set_position(*monitor.position())?;
         window.set_size(*monitor.size())?;
     }
     #[cfg(target_os = "macos")]
     {
-        window.set_position(pos)?;
+        let scale = monitor.scale_factor();
+        window.set_position(monitor.position().to_logical::<f64>(scale))?;
         window.set_size(monitor.size().to_logical::<f64>(scale))?;
     }
     let handle = app.clone();
@@ -118,6 +124,29 @@ fn begin(app: &AppHandle) -> Result<()> {
             finish(&handle)
         }
     });
+    Ok(())
+}
+
+#[cfg(windows)]
+fn disable_transitions(window: &WebviewWindow) -> Result<()> {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute,
+    };
+    let hwnd = window.hwnd()?.0;
+    let disabled = 1_i32;
+    // DWM animates the entire frozen desktop unless this is set before first show.
+    let status = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+            std::ptr::from_ref(&disabled).cast(),
+            size_of_val(&disabled) as u32,
+        )
+    };
+    anyhow::ensure!(
+        status >= 0,
+        "Could not disable capture transitions ({status:#x})"
+    );
     Ok(())
 }
 
@@ -160,11 +189,30 @@ pub fn pixels(app: AppHandle, window: WebviewWindow) -> Result<tauri::ipc::Respo
 }
 
 #[tauri::command]
-pub async fn reveal(app: AppHandle, window: WebviewWindow, loaded: bool) -> Result<(), String> {
+pub async fn reveal(
+    app: AppHandle,
+    window: WebviewWindow,
+    loaded: bool,
+    viewport: Option<[f64; 5]>,
+) -> Result<(), String> {
     if crate::smoke_test() {
         if !loaded {
             app.exit(3);
         } else if window.label() == "capture" {
+            let display = app.state::<tauri::Monitor>();
+            let matches_screen = viewport.is_some_and(|[x, y, w, h, scale]| {
+                x == 0.
+                    && y == 0.
+                    && (w * scale).round() == f64::from(display.size().width)
+                    && (h * scale).round() == f64::from(display.size().height)
+            });
+            if !matches_screen
+                || window.inner_position().ok().as_ref() != Some(display.position())
+                || window.inner_size().ok().as_ref() != Some(display.size())
+            {
+                app.exit(4);
+                return Ok(());
+            }
             notice::show(
                 &app,
                 notice::Notice::plain("Test", "Synthetic notification"),

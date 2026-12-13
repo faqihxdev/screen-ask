@@ -9,8 +9,9 @@ let width, height, projects, target = null, active = 0;
 let rect, gesture, pen = false, strokes = [], sending = false;
 let ready = false, restoreTimer, press;
 let lastArea = null, inkEditedLast = false;
-const sx = () => width / innerWidth, sy = () => height / innerHeight;
-const whole = () => rect && rect.w === innerWidth && rect.h === innerHeight;
+let frameWidth, frameHeight;
+const sx = () => width / frameWidth, sy = () => height / frameHeight;
+const whole = () => rect && rect.w === frameWidth && rect.h === frameHeight;
 function bounds() {
   const x = Math.round(rect.x * sx()), y = Math.round(rect.y * sy());
   return [x, y, Math.round((rect.x + rect.w) * sx()) - x, Math.round((rect.y + rect.h) * sy()) - y];
@@ -155,7 +156,7 @@ $("#area").onclick = () => whole() ? select(lastArea) : leavePen();
 $("#full").onclick = () => {
   if (whole()) return leavePen();
   lastArea = rect;
-  select({x:0,y:0,w:innerWidth,h:innerHeight});
+  select({x:0,y:0,w:frameWidth,h:frameHeight});
 };
 function toggleControls() {
   clearTimeout(restoreTimer);
@@ -218,7 +219,7 @@ surface.onpointerdown = e => {
 surface.onpointermove = e => {
   if (!gesture || e.pointerId !== gesture.id) return;
   const {x,y,old,mode} = gesture;
-  const a = clamp(e.clientX,0,innerWidth), b = clamp(e.clientY,0,innerHeight);
+  const a = clamp(e.clientX,0,frameWidth), b = clamp(e.clientY,0,frameHeight);
   if (mode === "pen") {
     const line = strokes.at(-1);
     const p = point(e);
@@ -226,7 +227,7 @@ surface.onpointermove = e => {
     line.push(p);
     paint(line.slice(-2));
   } else if (mode === "move") {
-    rect = {...old,x:clamp(old.x+a-x,0,innerWidth-old.w),y:clamp(old.y+b-y,0,innerHeight-old.h)};
+    rect = {...old,x:clamp(old.x+a-x,0,frameWidth-old.w),y:clamp(old.y+b-y,0,frameHeight-old.h)};
   } else {
     rect = {x:Math.min(x,a),y:Math.min(y,b),w:Math.abs(x-a),h:Math.abs(y-b)};
     box.hidden = false;
@@ -403,9 +404,17 @@ async function initialize() {
   canvas.width = width;
   canvas.height = height;
   const bytes = new Uint8ClampedArray(await invoke("pixels"));
+  // WebView2 rounds the viewport outward at fractional display scaling.
+  const nativeWidth = width / devicePixelRatio, nativeHeight = height / devicePixelRatio;
+  const native = Math.abs(nativeWidth-innerWidth) <= 1 && Math.abs(nativeHeight-innerHeight) <= 1;
+  frameWidth = native ? nativeWidth : innerWidth;
+  frameHeight = native ? nativeHeight : innerHeight;
+  canvas.style.width = px(frameWidth);
+  canvas.style.height = px(frameHeight);
   canvas.getContext("2d",{alpha:false}).putImageData(new ImageData(bytes,width,height),0,0);
   ready = true;
-  await invoke("reveal", {loaded:true});
+  const screenBounds = canvas.getBoundingClientRect();
+  await invoke("reveal", {loaded:true,viewport:[screenBounds.x,screenBounds.y,screenBounds.width,screenBounds.height,devicePixelRatio]});
 }
 initialize().catch(async () => {
   ready = false;
