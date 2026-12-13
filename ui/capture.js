@@ -295,9 +295,13 @@ function populate() {
     const option = document.createElement("div");
     option.id = "option-" + list.children.length;
     option.setAttribute("role","option");
-    option.setAttribute("aria-selected",p.id === target);
+    const isSelected = p.id === target;
+    option.setAttribute("aria-selected",isSelected);
     option.textContent = p.title;
-    if (p.id === target) selected = list.children.length;
+    if (isSelected) {
+      selected = list.children.length;
+      option.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>');
+    }
     option.onclick = () => {
       target = p.id;
       $("#project span").textContent = destination.title = p.title;

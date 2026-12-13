@@ -18,7 +18,7 @@
         @keyframes handles { 0%,10%,30%,100% { opacity:0 } 11%,29% { opacity:1 } }
         @keyframes prompt { 0%,23% { opacity:0 } 24%,100% { opacity:1 } }
         @keyframes pen { 0%,29% { opacity:0 } 30%,100% { opacity:1 } }
-        @keyframes ink { 0%,32% { stroke-dashoffset:1 } 43%,100% { stroke-dashoffset:0 } }
+        @keyframes ink { 0%,32% { visibility:hidden; stroke-dashoffset:1 } 43%,100% { visibility:visible; stroke-dashoffset:0 } }
         @keyframes placeholder { 0%,44% { opacity:1 } 45%,100% { opacity:0 } }
         @keyframes type { 0%,44% { transform:scaleX(0); animation-timing-function:steps(42,end) } 58%,100% { transform:scaleX(1) } }
         @keyframes arrow { 0%,44% { opacity:.32 } 45%,100% { opacity:1 } }

@@ -56,6 +56,6 @@ section input { outline:none; padding:10px; user-select:text; border-bottom:1px 
 #projects.more { mask-image:linear-gradient(black calc(100% - 25px),transparent); scroll-padding-bottom:25px }
 [role=option] { display:flex; align-items:center; border-radius:10px; padding:9px 12px; cursor:pointer; overflow-wrap:anywhere; gap:8px }
 [role=option].active { color:#000; background:white }
-[aria-selected=true]::after { content:"✓"; margin-left:auto }
+[role=option] svg { margin-left:auto }
 p,[role=alert] { padding:6px 10px; color:#ddd }
 @media(max-width:490px) { #hint { font-size:0 } nav {gap:1px} nav button {padding:0 6px} }
