@@ -12,6 +12,9 @@
       @media (prefers-reduced-motion: no-preference) {
         .loop { animation: var(--motion) 12s linear -7.25s infinite }
         @keyframes tools { 0%,5%,68%,100% { opacity:0 } 5.5%,67% { opacity:1 } }
+        @keyframes compact { 0% { opacity:1; animation-timing-function:step-end } 23%,100% { opacity:0 } }
+        @keyframes selected { 0% { opacity:0; animation-timing-function:step-end } 23%,100% { opacity:1 } }
+        @keyframes undo { 0% { opacity:.5; animation-timing-function:step-end } 43%,100% { opacity:1 } }
         @keyframes select { 0%,10% { transform:scale(0); animation-timing-function:ease-in-out } 23%,100% { transform:scale(1) } }
         @keyframes bottom { 0%,10% { transform:translateY(0); animation-timing-function:ease-in-out } 23%,100% { transform:translateY(110px) } }
         @keyframes right { 0%,10% { transform:translateX(0); animation-timing-function:ease-in-out } 23%,100% { transform:translateX(752px) } }
@@ -109,29 +112,46 @@
           <circle r="6" class="loop" style="--motion:bottom"/>
         </g>
       </g>
-      <g transform="translate(277 20)" font-size="15" class="semibold">
-        <rect width="406" height="52" rx="20" class="panel"/>
-        <rect x="8" y="8" width="82" height="36" rx="12" fill="#fff"/>
-        <path class="icon" d="M22 23v-5h5m6 0h5v5m0 6v5h-5m-6 0h-5v-5"/>
-        <text x="46" y="31">Area</text>
-        <g color="white" fill="#fff">
-          <path class="icon" d="M105 19h18v12h-18zM114 32v3m-4 0h8M295 20l-6 6 6 6m-5-6h10q7 0 7 8M322 18l16 16m-10-15q7-1 12 7l-2 3m-15-7-3 4q5 8 14 6M374 20l12 12m0-12-12 12"/>
-          <text x="131" y="31">Screen</text>
-          <path d="M195 16v20m164-20v20" stroke="#444"/>
-        </g>
+      <g font-size="15" class="semibold">
         <defs>
+          <g id="captureModes">
+            <rect x="8" y="8" width="82" height="36" rx="12" fill="#fff"/>
+            <path class="icon" d="M22 23v-5h5m6 0h5v5m0 6v5h-5m-6 0h-5v-5"/>
+            <text x="46" y="31">Area</text>
+            <path class="icon" color="white" d="M105 19h18v12h-18zM114 32v3m-4 0h8"/>
+            <text x="131" y="31" fill="white">Screen</text>
+            <path d="M195 16v20" stroke="#444"/>
+          </g>
+          <path id="hideClose" class="icon" color="white" d="M213 18l16 16m-10-15q7-1 12 7l-2 3m-15-7-3 4q5 8 14 6M255 20l12 12m0-12-12 12"/>
           <g id="penLabel">
             <path class="icon" d="m217 28-1 6 6-1 11-11q0-5-5-5zm8-8 5 5"/>
             <text x="240" y="31" fill="currentColor">Pen</text>
           </g>
         </defs>
-        <use href="#penLabel" color="white"/>
-        <g class="loop" style="--motion:pen">
-          <rect x="8" y="8" width="82" height="36" rx="12" fill="#151515" stroke="#717171"/>
-          <path class="icon" color="white" d="M22 23v-5h5m6 0h5v5m0 6v5h-5m-6 0h-5v-5"/>
-          <text x="46" y="31" fill="white">Area</text>
-          <rect x="204" y="8" width="72" height="36" rx="12" fill="white"/>
-          <use href="#penLabel" color="black"/>
+        <g class="loop" style="--motion:compact" opacity="0" transform="translate(337 20)">
+          <rect width="286" height="52" rx="20" class="panel"/>
+          <use href="#captureModes"/>
+          <use href="#hideClose"/>
+        </g>
+        <g class="loop" style="--motion:selected" transform="translate(226 20)">
+          <rect width="508" height="52" rx="20" class="panel"/>
+          <use href="#captureModes"/>
+          <use href="#penLabel" color="white"/>
+          <rect x="289" y="22" width="17" height="8" rx="2" fill="white"/>
+          <path class="icon" color="white" d="M291 19h13m-13 14h9"/>
+          <text x="313" y="31" fill="white">Redact</text>
+          <g class="loop" style="--motion:undo">
+            <path class="icon" color="white" d="M391 20l-6 6 6 6m-5-6h10q7 0 7 8"/>
+          </g>
+          <path d="M417 16v20" stroke="#444"/>
+          <use href="#hideClose" x="222"/>
+          <g class="loop" style="--motion:pen">
+            <rect x="8" y="8" width="82" height="36" rx="12" fill="#151515" stroke="#717171"/>
+            <path class="icon" color="white" d="M22 23v-5h5m6 0h5v5m0 6v5h-5m-6 0h-5v-5"/>
+            <text x="46" y="31" fill="white">Area</text>
+            <rect x="204" y="8" width="72" height="36" rx="12" fill="white"/>
+            <use href="#penLabel" color="black"/>
+          </g>
         </g>
       </g>
       <g fill="none" stroke-linecap="round" stroke-dasharray="1 1">

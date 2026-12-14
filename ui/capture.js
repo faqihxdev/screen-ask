@@ -121,7 +121,7 @@ function visibleEdit(edit) {
   return edit.line ? visibleStroke(edit.line) : !!clippedMask(edit.mask);
 }
 function tools() {
-  $("#pen").disabled = $("#redact").disabled = !rect;
+  $("#annotations").hidden = !rect;
   $("#undo").disabled = !rect || !edits.some(visibleEdit);
   for (const [id, state] of [["area",!whole()],["full",whole()],["pen",tool==="pen"],["redact",tool==="redact"]]) {
     $("#"+id).setAttribute("aria-pressed", Boolean(state));
