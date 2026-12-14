@@ -155,6 +155,53 @@ impl Client {
         sent
     }
 
+    pub fn wait_for_reply(&mut self, launch: &Launch, quick: bool) -> Result<Update> {
+        use std::time::Duration;
+        let mut supports_wait = true;
+        let pending =
+            |status: &str| matches!(status, "preparing" | "queued" | "running" | "starting");
+        for i in 0..720 {
+            let seconds = if quick && i < 30 {
+                1
+            } else if i < 10 || quick && i < 60 {
+                2
+            } else {
+                10
+            };
+            if supports_wait {
+                let wait = self.tool(
+                    "t3_thread_wait",
+                    json!({
+                        "threadId":launch.thread_id,"runId":launch.run_id,"timeoutMs":seconds*1000
+                    }),
+                );
+                match wait {
+                    Ok(state)
+                        if state["runId"] == launch.run_id
+                            && state["threadId"] == launch.thread_id =>
+                    {
+                        if state["timedOut"] == true
+                            && state["status"].as_str().is_some_and(pending)
+                        {
+                            continue;
+                        }
+                    }
+                    _ => supports_wait = false,
+                }
+            }
+            if !supports_wait {
+                std::thread::sleep(Duration::from_secs(seconds));
+            }
+            let update = self.read(launch)?;
+            if !pending(&update.status) {
+                return Ok(update);
+            }
+            // An early wake with a pending run must not cause a busy loop.
+            supports_wait = false;
+        }
+        anyhow::bail!("Timeout")
+    }
+
     pub fn read(&mut self, launch: &Launch) -> Result<Update> {
         let data = self.tool(
             "t3_thread_read",

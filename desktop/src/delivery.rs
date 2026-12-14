@@ -4,7 +4,7 @@ use crate::{
     notice::{self, Action, Notice},
     worker,
 };
-use std::{sync::atomic::Ordering::Relaxed, time::Duration};
+use std::sync::atomic::Ordering::Relaxed;
 use t3_client::{Client, Destination, Launch, Submission, Unconfirmed, expired};
 use tauri::{AppHandle, Manager};
 
@@ -195,24 +195,7 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool, monitor: taur
 
 pub fn reply(launch: &Launch, quick: bool) -> anyhow::Result<t3_client::Update> {
     let mut client = Client::open(false)?;
-    for i in 0..720 {
-        let seconds = if quick && i < 30 {
-            1
-        } else if i < 10 || quick && i < 60 {
-            2
-        } else {
-            10
-        };
-        std::thread::sleep(Duration::from_secs(seconds));
-        let update = client.read(launch)?;
-        if !matches!(
-            update.status.as_str(),
-            "preparing" | "queued" | "running" | "starting"
-        ) {
-            return Ok(update);
-        }
-    }
-    anyhow::bail!("Timeout")
+    client.wait_for_reply(launch, quick)
 }
 
 pub fn title(status: &str) -> &'static str {

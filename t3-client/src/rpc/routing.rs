@@ -156,3 +156,91 @@ fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
     client.reopen_answer(&launch).unwrap();
     service.join().unwrap();
 }
+
+#[test]
+#[cfg(feature = "perf")]
+fn completion_latency() {
+    use std::time::Instant;
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = local_client(&server);
+    let delay = std::env::var("REPLY_MS")
+        .unwrap_or_else(|_| "500".into())
+        .parse::<u64>()
+        .unwrap();
+    let service = thread::spawn(move || {
+        let response = json!({"threadId":"t","runId":"r","timedOut":false,"status":"completed",
+            "recentRuns":[{"runId":"r","status":"completed"}],
+            "items":[{"itemId":"a","runId":"r","type":"assistant_message","text":"Done"}]});
+        thread::sleep(Duration::from_millis(delay));
+        let ready = Instant::now();
+        let mut call = exchange(&server, "/mcp", response.clone());
+        if call["name"] == "t3_thread_wait" {
+            assert_eq!(call["arguments"]["runId"], "r");
+            call = exchange(&server, "/mcp", response);
+        }
+        assert_eq!(call["name"], "t3_thread_read");
+        ready
+    });
+    let result = client
+        .wait_for_reply(
+            &crate::Launch {
+                thread_id: "t".into(),
+                run_id: "r".into(),
+                link: None,
+            },
+            true,
+        )
+        .unwrap();
+    let end = Instant::now();
+    assert_eq!(result.answer.as_deref(), Some("Done"));
+    println!(
+        "detection_ms {}",
+        end.duration_since(service.join().unwrap()).as_secs_f64() * 1000.
+    );
+}
+
+#[test]
+fn waits_for_exact_run_and_handles_timeouts_input_and_older_servers() {
+    for supported in [true, false] {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = local_client(&server);
+        let service = thread::spawn(move || {
+            let pending = json!({"threadId":"t","runId":"r","status":"running","timedOut":true});
+            let first = exchange(&server, "/mcp", if supported { pending } else { json!({}) });
+            assert_eq!(first["name"], "t3_thread_wait");
+            assert_eq!(
+                first["arguments"],
+                json!({"threadId":"t","runId":"r","timeoutMs":1000})
+            );
+            if supported {
+                let second = exchange(
+                    &server,
+                    "/mcp",
+                    json!({"threadId":"t","runId":"r","status":"waiting","timedOut":false}),
+                );
+                assert_eq!(second["name"], "t3_thread_wait");
+            }
+            let read = exchange(
+                &server,
+                "/mcp",
+                json!({"recentRuns":[{"runId":"r","status":"waiting"}],
+            "items":[{"type":"assistant_message","text":"Choose a date","runId":"r","position":4}]}),
+            );
+            assert_eq!(read["name"], "t3_thread_read");
+            assert_eq!(read["arguments"]["threadId"], "t");
+        });
+        let update = client
+            .wait_for_reply(
+                &crate::Launch {
+                    thread_id: "t".into(),
+                    run_id: "r".into(),
+                    link: None,
+                },
+                true,
+            )
+            .unwrap();
+        assert_eq!(update.status, "waiting");
+        assert_eq!(update.answer.as_deref(), Some("Choose a date"));
+        service.join().unwrap();
+    }
+}
