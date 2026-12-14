@@ -105,6 +105,7 @@ const quickPicker = (() => {
       if (title !== group) note(group = title);
       const row = document.createElement("button");
       row.type = "button";
+      row.dataset.model = key(model);
       const selected = model === current;
       row.setAttribute("aria-pressed",selected);
       const label = document.createElement("span"), sub = document.createElement("small");
@@ -139,26 +140,44 @@ const quickPicker = (() => {
   function start() {
     initial = load().then(() => true, () => false);
   }
+  function cachedMatches(q) {
+    const term = q.toLowerCase();
+    return [...catalog.values()].filter(m =>
+      (m.provider+" "+m.label+" "+m.id).toLowerCase().includes(term));
+  }
   async function populate() {
     const id = ++revision;
     const q = search.value.trim();
     const loaded = await initial;
     if (!visible() || id !== revision) return;
-    let results = [...catalog.values()];
     if (q) {
-      const matches = m => (m.provider+" "+m.label+" "+m.id).toLowerCase().includes(q.toLowerCase());
+      const results = cachedMatches(q);
+      const seen = new Set(results.map(key));
       try {
         const extra = await invoke("models",{search:q});
         if (!visible() || id !== revision) return;
-        for (const m of extra) if (!catalog.has(key(m))) catalog.set(key(m),m);
-        results = [...catalog.values()].filter(m => matches(m) || extra.some(e => key(m) === key(e)));
-      } catch { results = results.filter(matches); }
+        for (const m of extra) {
+          const k = key(m);
+          if (!catalog.has(k)) catalog.set(k,m);
+          if (!seen.has(k)) results.push(catalog.get(k));
+          seen.add(k);
+        }
+      } catch {}
+      if (!visible() || id !== revision) return;
+      const buttons = [...list.querySelectorAll("button")];
+      if (buttons.length && buttons.length === results.length &&
+          buttons.every((b,i) => b.dataset.model === key(results[i]))) return;
+      const focused = document.activeElement.dataset.model, top = list.scrollTop;
+      render(results);
+      list.scrollTop = top;
+      if (focused) [...list.querySelectorAll("button")].find(b => b.dataset.model === focused)?.focus({preventScroll:true});
+      return;
     }
-    if (!visible() || id !== revision) return;
+    const results = [...catalog.values()];
     results.sort((a,b) => Number(b.favorite)-Number(a.favorite));
-    render(results,!q && !current ? loaded ? "Choose an available model for Quick answer." : "Couldn’t load models. Reopen to retry." : "");
+    render(results,!current ? loaded ? "Choose an available model for Quick answer." : "Couldn’t load models. Reopen to retry." : "");
     list.scrollTop = 0;
-    if (!q) list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
+    list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
   }
   async function open() {
     if (!$("#picker").hidden) routes.close();
@@ -204,7 +223,11 @@ const quickPicker = (() => {
   search.oninput = () => {
     clearTimeout(timer);
     ++revision;
-    render([],"Searching…");
+    const q = search.value.trim();
+    if (!q) return populate();
+    const matches = cachedMatches(q);
+    render(matches,matches.length ? "" : "Searching…");
+    list.scrollTop = 0;
     timer = setTimeout(populate,180);
   };
   toggle.onclick = () => visible() ? close() : open();
