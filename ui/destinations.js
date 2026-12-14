@@ -45,10 +45,9 @@ const routes = (() => {
     const last = lastThread();
     resume.hidden = !last || !!thread || project !== scratch;
     if (last) {
-      $("#resume span").textContent = "Resume " + last.title;
+      $("#resume span").textContent = "Resume";
       resume.title = "Last used in ScreenAsk · " + (last.project || scratch).title + " / " + last.title + " (Ctrl or ⌘ R)";
     }
-    $("#hint").hidden = !resume.hidden || !!thread;
     $("#folder").toggleAttribute("hidden",!!thread);
     $("#chat").toggleAttribute("hidden",!thread);
     button.classList.toggle("reply",!!thread);
@@ -228,6 +227,7 @@ const routes = (() => {
   }
 
   function open() {
+    if (quickPicker.visible()) quickPicker.close();
     if (!picker.hidden) return close();
     picker.hidden = false;
     button.setAttribute("aria-expanded","true");

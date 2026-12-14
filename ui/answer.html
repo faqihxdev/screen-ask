@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>ScreenAsk · Quick answer</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="answer.css">
+<script defer src="common.js"></script>
+<script defer src="scrollbar.js"></script>
+<script defer src="answer.js"></script>
+<body>
+<article class="panel" aria-labelledby="title">
+  <header>
+    <svg class="brand"><path d="M4 10V6q0-2 2-2h4m4 16h4q2 0 2-2v-4"/><circle cx="12" cy="12" r="2.5"/></svg>
+    <strong role="status" id="title">Answering…</strong>
+    <span id="model"></span>
+    <button class="close" aria-label="Dismiss (Esc)" title="Dismiss (Esc)"></button>
+  </header>
+  <div class="scroll-area" hidden><div id="markdown" tabindex="0" aria-label="Answer"></div></div>
+  <footer>
+    <button id="copy" hidden title="Copy full answer as Markdown"><svg><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span>Copy</span></button>
+    <button id="open" class="primary">Open in T3<svg><path d="M6 18 18 6M6 6h12v12"/></svg></button>
+  </footer>
+</article>
+</body></html>

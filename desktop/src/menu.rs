@@ -12,6 +12,7 @@ pub struct Controls {
     pub registered: bool,
     pub review: MenuItem<Wry>,
     pub connect: MenuItem<Wry>,
+    pub last_answer: MenuItem<Wry>,
     pub open: MenuItem<Wry>,
     login: CheckMenuItem<Wry>,
 }
@@ -59,6 +60,8 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
     };
     let capture = MenuItem::with_id(app, "capture", label, true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open latest thread", false, None::<&str>)?;
+    let last_answer =
+        MenuItem::with_id(app, "last-answer", "Last quick answer", false, None::<&str>)?;
     let review = MenuItem::with_id(app, "review", "Show notification", false, None::<&str>)?;
     let connect = MenuItem::with_id(app, "connect", "Connect to T3 Code…", true, None::<&str>)?;
     let login = CheckMenuItem::with_id(
@@ -75,7 +78,15 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &capture, &open, &review, &sep, &connect, &login, &end, &quit,
+            &capture,
+            &open,
+            &last_answer,
+            &review,
+            &sep,
+            &connect,
+            &login,
+            &end,
+            &quit,
         ],
     )?;
     app.manage(Controls {
@@ -83,6 +94,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         review,
         connect,
         open,
+        last_answer,
         login,
     });
     let icon = if cfg!(windows) {
@@ -108,6 +120,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 std::thread::sleep(std::time::Duration::from_millis(180));
                 capture::start(&app);
             }),
+            "last-answer" => worker(app, |app| crate::answer::restore(&app)),
             "connect" => notice::connect(app),
             "review" => {
                 if !crate::is_active(app)

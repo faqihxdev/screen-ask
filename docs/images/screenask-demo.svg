@@ -43,7 +43,7 @@
     <mask id="shade" maskUnits="userSpaceOnUse" x="0" y="0" width="960" height="448">
       <rect width="960" height="448" fill="white"/>
       <g transform="translate(104 165)">
-        <rect class="loop" style="--motion:select" width="752" height="110" rx="10" fill="black"/>
+        <rect class="loop" style="--motion:select" width="752" height="110" fill="black"/>
       </g>
     </mask>
     <clipPath id="question"><rect class="loop" style="--motion:type" width="374" height="28"/></clipPath>
@@ -106,8 +106,8 @@
       <rect width="960" height="448" fill="#000" opacity=".53" mask="url(#shade)"/>
       <g transform="translate(104 165)">
         <g class="loop" style="--motion:select" fill="none" stroke-linecap="round" stroke-dasharray="6 5">
-          <rect width="752" height="110" rx="10" stroke="black" stroke-opacity=".6" stroke-width="3" vector-effect="non-scaling-stroke"/>
-          <rect width="752" height="110" rx="10" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+          <rect width="752" height="110" stroke="black" stroke-opacity=".6" stroke-width="3" vector-effect="non-scaling-stroke"/>
+          <rect width="752" height="110" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
         </g>
         <g class="loop" style="--motion:handles" opacity="0" fill="white" stroke="#555">
           <circle r="6"/>
@@ -171,7 +171,10 @@
           <rect x="13" y="56" width="118" height="36" rx="18" fill="#141414" stroke="#424242"/>
           <path class="icon" color="#ddd" d="M26 68h6l2 2h8v10H26ZM107 72l4 4 4-4"/>
           <text x="50" y="79" font-size="14" class="semibold" fill="white">Scratch</text>
-          <text x="286" y="79" font-size="13" fill="#aaa">Shift + Enter for newline</text>
+          <rect x="262" y="56" width="164" height="36" rx="18" fill="#141414" stroke="#424242"/>
+          <path d="M393 56v36" stroke="#424242"/>
+          <path class="icon" color="white" d="M283 66l-8 10h6l-1 6 8-10h-6zM405 72l4 4 4-4"/>
+          <text x="295" y="79" font-size="13" class="semibold" fill="white">Quick answer</text>
           <g class="loop" style="--motion:arrow">
             <circle cx="453" cy="74" r="18" fill="white"/>
             <path class="icon" d="M453 81V67m-6 6 6-6 6 6"/>

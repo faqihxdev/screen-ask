@@ -2,7 +2,7 @@ use crate::{State, delivery, notice, worker};
 use anyhow::{Context, Result};
 use capture_core::{Frame, Selection};
 use std::sync::atomic::Ordering;
-use t3_client::{Client, Submission};
+use t3_client::{Client, Destination, Model, QuickModel, Submission};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 #[derive(PartialEq)]
@@ -15,6 +15,8 @@ struct Display {
 
 pub struct Frozen {
     image: Frame,
+    monitor: tauri::Monitor,
+    models: Vec<Model>,
     display: Display,
 }
 
@@ -47,8 +49,7 @@ pub fn start(app: &AppHandle) {
             }
             return;
         }
-        if let Some(popup) = app.get_webview_window("notice") {
-            let _ = popup.hide();
+        if popups(&app, false) {
             std::thread::sleep(std::time::Duration::from_millis(70));
         }
         if begin(&app).is_err() {
@@ -71,13 +72,21 @@ pub fn start(app: &AppHandle) {
     });
 }
 
+fn popups(app: &AppHandle, show: bool) -> bool {
+    let mut found = false;
+    for (label, window) in app.webview_windows() {
+        if label == "notice" || label.starts_with("answer-") {
+            found = true;
+            let _ = if show { window.show() } else { window.hide() };
+        }
+    }
+    found
+}
 fn finish(app: &AppHandle) {
     let state = app.state::<State>();
     state.frame.lock().unwrap().take();
     state.active.store(false, Ordering::Release);
-    if let Some(window) = app.get_webview_window("notice") {
-        let _ = window.show();
-    }
+    popups(app, true);
     notice::resume(app);
 }
 
@@ -129,6 +138,8 @@ pub fn open_overlay(app: &AppHandle, monitor: tauri::Monitor, frame: Frame) -> R
     };
     *app.state::<State>().frame.lock().unwrap() = Some(Frozen {
         image: frame,
+        monitor: monitor.clone(),
+        models: Vec::new(),
         display,
     });
     let window = WebviewWindowBuilder::new(app, "capture", WebviewUrl::App("index.html".into()))
@@ -274,8 +285,8 @@ pub async fn reveal(
                 return Ok(());
             }
             notice::resolve(app, window, false).await;
-        } else {
-            app.exit(0);
+        } else if crate::answer::check(&app).is_err() {
+            app.exit(6);
         }
         return Ok(());
     }
@@ -297,6 +308,34 @@ pub async fn cancel(window: WebviewWindow) {
 }
 
 #[tauri::command]
+pub async fn models(
+    app: AppHandle,
+    window: WebviewWindow,
+    search: String,
+) -> Result<Vec<Model>, String> {
+    if window.label() != "capture" || crate::smoke_test() || search.len() > 256 {
+        return Err("Unavailable".into());
+    }
+    let models = tauri::async_runtime::spawn_blocking(move || Client::open(false)?.models(&search))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or("Couldn’t load models.")?;
+    if let Some(frame) = app.state::<State>().frame.lock().unwrap().as_mut() {
+        for model in &models {
+            if !frame
+                .models
+                .iter()
+                .any(|m| m.instance == model.instance && m.id == model.id)
+            {
+                frame.models.push(model.clone());
+            }
+        }
+    }
+    Ok(models)
+}
+
+#[tauri::command]
 pub async fn submit(
     app: AppHandle,
     window: WebviewWindow,
@@ -304,22 +343,32 @@ pub async fn submit(
     message: String,
     project: Option<String>,
     thread: Option<String>,
+    quick: Option<QuickModel>,
 ) -> Result<(), String> {
     if window.label() != "capture" || message.trim().is_empty() {
         return Err("Type a question to send.".into());
     }
     let state = app.state::<State>();
-    let destination = state
-        .destinations
-        .lock()
-        .unwrap()
-        .resolve(project, thread)?;
-    let frame = state
-        .frame
-        .lock()
-        .unwrap()
-        .take()
-        .ok_or("Capture closed.")?;
+    let mut slot = state.frame.lock().unwrap();
+    let destination = if let Some(selection) = quick {
+        if project.is_some()
+            || thread.is_some()
+            || !slot
+                .as_ref()
+                .is_some_and(|f| f.models.iter().any(|m| m.accepts(&selection)))
+        {
+            return Err("Choose an available Quick answer model.".into());
+        }
+        Destination::Quick(selection)
+    } else {
+        state
+            .destinations
+            .lock()
+            .unwrap()
+            .resolve(project, thread)?
+    };
+    let frame = slot.take().ok_or("Capture closed.")?;
+    drop(slot);
     *state.last_area.lock().unwrap() = Some(Area {
         display: frame.display,
         rect: selection.rect,
@@ -335,6 +384,7 @@ pub async fn submit(
                 png,
             },
             false,
+            frame.monitor,
         ),
         Err(_) => notice::show(
             &app,

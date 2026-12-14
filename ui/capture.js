@@ -100,11 +100,16 @@ function layout() {
     if (!whole() && y+h >= top-10 && y+h <= top+fh+10) top = y+h-fh-20;
   }
   Object.assign(form.style, { left:px(left), top:px(top) });
-  const above = top-toolbarBottom-20;
-  const below = innerHeight-top-fh-20, up = above > below;
-  picker.style.maxHeight = px(Math.min(421,Math.max(above,below)));
-  picker.style.top = up ? "auto" : "calc(100% + 8px)";
-  picker.style.bottom = up ? "calc(100% + 8px)" : "auto";
+  const below = innerHeight-top-fh-20;
+  for (const panel of [picker,$("#modelPicker")]) {
+    const above = top-20-(panel === picker ? toolbarBottom : 0);
+    const up = above > below;
+    const compact = panel !== picker && Math.max(above,below) < 310;
+    panel.style.maxHeight = px(compact ? Math.min(innerHeight-24,365) : Math.min(421,Math.max(above,below)));
+    panel.style.top = compact ? px((innerHeight-Math.min(innerHeight-24,365))/2-top) :
+      up ? "auto" : "calc(100% + 8px)";
+    panel.style.bottom = up && !compact ? "calc(100% + 8px)" : "auto";
+  }
 }
 function visibleStroke(line) {
   const [, ,w,h] = bounds();
@@ -263,6 +268,7 @@ surface.onpointerdown = e => {
   e.preventDefault();
   $("#restore").hidden = true;
   if (!picker.hidden) { routes.close(); return; }
+  if (quickPicker.visible()) { quickPicker.close(); return; }
   const inside = box.contains(e.target);
   if (tool && !inside) return;
   if (!tool && whole()) return;
@@ -354,6 +360,7 @@ document.onkeydown = e => {
   if (e.isComposing || e.keyCode === 229) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="r") {
     e.preventDefault();
+    if (quickPicker.visible()) quickPicker.close();
     if (ready && rect && !e.repeat && !gesture && !sending && !document.body.classList.contains("clear")) routes.resumeLast();
     return;
   }
@@ -364,6 +371,7 @@ document.onkeydown = e => {
   if (!gesture && (e.key === "F2" || (e.key === "Escape" && document.body.classList.contains("clear")))) {
     e.preventDefault();
     if (!picker.hidden) routes.close();
+    if (quickPicker.visible()) quickPicker.close();
     return toggleControls();
   }
   if (rect && !gesture && !form.hidden && !document.body.classList.contains("clear") &&
@@ -373,6 +381,16 @@ document.onkeydown = e => {
     return;
   }
   if (!picker.hidden) return routes.key(e);
+  if (rect && !gesture && !form.hidden && !document.body.classList.contains("clear") &&
+      e.key === "Enter" && !e.shiftKey && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    if (!e.repeat) {
+      if (quickPicker.visible()) quickPicker.close();
+      $("#askOnce").click();
+    }
+    return;
+  }
+  if (quickPicker.visible()) return quickPicker.handle(e);
   if (e.key === "Escape") {
     if (e.repeat) return;
     if (gesture) return abortGesture();
@@ -400,32 +418,39 @@ document.onkeydown = e => {
 promptBox.oninput = () => {
   inkEditedLast = false;
   $("[role=alert]").hidden = true;
-  $("#send").disabled = !promptBox.value.trim() || sending;
+  $("#askOnce").disabled = $("#send").disabled = !promptBox.value.trim() || sending;
   promptBox.style.height = "auto";
   promptBox.style.height = px(promptBox.scrollHeight);
   resetPromptScrollbar();
   layout();
 };
-form.onsubmit = async e => {
-  e.preventDefault();
+form.onsubmit = e => { e.preventDefault(); submit(false); };
+$("#askOnce").onclick = () => submit(true);
+async function submit(once) {
   const message = promptBox.value.trim();
   if (!ready || sending || !message || !rect || gesture) return;
   $("[role=alert]").hidden = true;
-  sending = $("#send").disabled = true;
+  sending = $("#askOnce").disabled = $("#send").disabled = true;
   try {
+    const quick = once ? quickPicker.selection() : null;
+    if (once && !quick) {
+      sending = $("#askOnce").disabled = $("#send").disabled = false;
+      return;
+    }
     const strokes = edits.filter(edit => edit.line && visibleStroke(edit.line)).map(edit => edit.line);
     const redactions = edits.filter(edit => edit.mask).map(edit => clippedMask(edit.mask)).filter(Boolean);
-    await invoke("submit", {selection:{rect:bounds(),strokes,redactions,scale:sx()},message,...routes.selection()});
+    const target = quick ? {quick} : routes.selection();
+    await invoke("submit", {selection:{rect:bounds(),strokes,redactions,scale:sx()},message,...target});
   } catch (error) {
-    sending = $("#send").disabled = false;
+    sending = $("#askOnce").disabled = $("#send").disabled = false;
     const alert = $("[role=alert]");
     alert.hidden = false;
-    alert.textContent = /refresh projects/i.test(String(error))
+    alert.textContent = /Quick answer model/i.test(String(error)) ? String(error) : /refresh projects/i.test(String(error))
       ? "Choose another destination or refresh projects from the menu."
       : "Couldn’t send the selection. Try again or capture a new area.";
     layout();
   }
-};
+}
 async function initialize() {
   let destinations,refresh,previous;
   ({width,height,destinations,refresh,previous} = await invoke("metadata"));
@@ -450,6 +475,7 @@ async function initialize() {
   ready = true;
   const screenBounds = canvas.getBoundingClientRect();
   await invoke("reveal", {loaded:true,viewport:[screenBounds.x,screenBounds.y,screenBounds.width,screenBounds.height,devicePixelRatio]});
+  quickPicker.start();
   if (refresh) routes.refresh(destinations);
 }
 initialize().catch(async () => {

@@ -2,7 +2,7 @@
 
 A Windows tray and macOS menu bar app for asking T3 Code about anything on your screen.
 
-Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to freeze the display under your pointer. Drag a box, type or dictate a question, and press **Enter**. Each capture starts in **Scratch**. Choose a project to start a new thread there, or pick an existing thread to ask a follow-up.
+Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to freeze the display under your pointer. Drag a box, then type or dictate a question. Press **Enter** to start or continue a conversation. Press **Ctrl + Enter** (**Command + Enter** on macOS) for a **Quick answer** on the same display.
 
 [Checks](https://github.com/faqihxdev/screenask/actions/workflows/check.yml)
 
@@ -27,10 +27,19 @@ The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. Wh
 | Last area | Start a fresh capture on the same display and press **R** to select the area you last submitted. Review the new image and redraw any redactions before sending. |
 | Pen and redaction | Circle a detail with **Pen** or drag a solid black rectangle with **Redact**. Marks stay anchored as you adjust the crop. The curved arrow undoes the latest visible mark. |
 | Voice or keyboard | The prompt takes focus after selection. With Dictate running, hold **Caps Lock** to speak and release it to paste the transcript. |
+| Quick answer | Read a Markdown answer in a floating window. Move it by the header, resize it by the edges or copy an individual code block. **Open in T3** continues the conversation. |
 | Follow-ups | After your first successful send, **Resume** or **Ctrl + R** (**Command + R** on macOS) selects the last thread you used through ScreenAsk. Review the destination, then press **Enter** to send. |
 | Projects and threads | Click **Scratch** to see recent T3 threads. Search with partial words in any order. For example, `tok bri` finds “Tokyo itinerary” in “Brief”. Choose a project for a new thread, or use the chevron to browse its threads. Going back restores your search and position. |
 | Background replies | A notification confirms delivery. Another previews the answer or tells you when T3 needs input. **Expand** keeps a long reply open for reading, **Copy** copies the complete reply, and **Open** continues in T3 Code. |
 | Delivery recovery | **Retry** keeps the image and prompt. If T3 doesn't confirm a follow-up, choose **Check thread** to see whether it arrived before sending it again. |
+
+### Quick answer
+
+Use the chevron beside **Quick answer** to search T3 models, starting with your favourites. ScreenAsk starts with **Claude Opus 5.5** at **High** with **Fast mode** on. Choose another model if that provider is unavailable. Reasoning and speed controls follow the selected provider’s capabilities. ScreenAsk remembers these preferences separately for each model and provider.
+
+Quick answer always starts a fresh Scratch thread. It leaves your normal destination, T3 defaults and **Resume** history alone. ScreenAsk asks for a concise answer and automatically settles the thread after a successful reply. Opening it from the answer window keeps it active or reactivates it. Failed runs and requests for input stay active.
+
+The window stays open until you dismiss it. **Copy** copies the full Markdown reply. Choose **Last quick answer** in the tray or menu bar to bring back the latest answer during this session.
 
 ### Overlay states
 
@@ -81,6 +90,7 @@ Use **Refresh projects** to reload projects and threads immediately. The same me
 | ↑ / ↓, then Enter | Choose a destination and return to the prompt |
 | → on a project | Browse its threads. Press Esc to return to all destinations. |
 | Shift + Enter | Insert a line break in the prompt |
+| Ctrl + Enter / Command + Enter | Ask a one-off question in Scratch using the Quick answer model |
 | Enter | Send the question and selection to T3 Code |
 | Esc | Cancel a drag, close the picker, restore controls, leave a drawing tool, or collapse an expanded reply. Press again as needed to cancel or dismiss. |
 
@@ -89,6 +99,7 @@ Use **Refresh projects** to reload projects and threads immediately. The same me
 - **Capture.** ScreenAsk keeps the frozen display in memory. Last area remembers the display and crop coordinates only until you quit. Each new capture starts with fresh pixels and no marks. When you send, T3 Code and its configured provider receive the prompt and cropped PNG with redactions applied. Only **Copy** writes a reply to the clipboard.
 - **Destinations.** ScreenAsk refreshes project and thread metadata in the background. It saves only the last successful thread ID and last named project ID locally for the picker. Titles stay in memory.
 - **Connection.** ScreenAsk pairs through the T3 CLI and stores the credential with Windows DPAPI or the macOS login Keychain. It requests `orchestration:read`, `orchestration:operate`, `settings:write`, and `source-control:write`. Revoke access in T3 Code under **Sharing & access**.
+- **Quick answers.** Model preferences are stored locally. ScreenAsk keeps the latest answer in memory until you quit. Settled conversations remain in T3. Answer windows hide during capture. Markdown images do not load remote content. Web links open only when selected.
 - **Notifications.** Previews can show your prompt and the answer. A failed submission stays in memory until you retry, dismiss it, or quit. Quitting stops reply checks and leaves launched threads running.
 
 ## Windows performance

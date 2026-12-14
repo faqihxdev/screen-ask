@@ -140,3 +140,72 @@ fn uploads_then_replies_once_even_if_confirmation_is_missing() {
         service.join().unwrap();
     }
 }
+
+#[test]
+fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = local_client(&server);
+    let service = thread::spawn(move || {
+        let model = json!({"id":"claude-opus-5-5","favorite":true,"options":[
+            {"id":"fastMode","values":[false,true]}, {"id":"effort","values":["low","high"]}
+        ]});
+        let catalog = exchange(
+            &server,
+            "/mcp",
+            json!({"providers":[
+                {"providerInstanceId":"claudeAgent","models":[model]},
+                {"providerInstanceId":"antigravity","models":[{"id":"claude-opus-5-5"}]}
+            ]}),
+        );
+        assert_eq!(catalog["name"], "orchestrator_capabilities");
+        exchange(
+            &server,
+            "/mcp",
+            json!({"attachmentId":"image","relativeUrl":"/upload"}),
+        );
+        exchange(&server, "/upload", Value::Null);
+        let request = exchange(&server, "/mcp", json!({"threadId":"quick","runId":"r"}));
+        assert_eq!(request["name"], "t3_thread_launch");
+        let args = &request["arguments"];
+        assert_eq!(args["scratch"], true);
+        assert_eq!(args["title"], "What time?");
+        assert_eq!(
+            args["modelSelection"],
+            json!({"instanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high","fastMode":true}})
+        );
+        assert!(args["message"].as_str().unwrap().ends_with("What time?"));
+        for field in ["projectId", "threadId", "runtimeMode", "interactionMode"] {
+            assert!(args.get(field).is_none())
+        }
+        let idle = json!({"threadId":"quick","latestRunId":"r","pendingRequestCount":0,"status":"completed"});
+        let check = exchange(&server, "/mcp", json!({"thread":idle}));
+        assert_eq!(check["name"], "t3_thread_read");
+        for action in ["settle", "unsettle"] {
+            let call = exchange(&server, "/mcp", json!({}));
+            assert_eq!(call["name"], "t3_thread_organize");
+            assert_eq!(
+                call["arguments"],
+                json!({"threadId":"quick","action":action})
+            );
+        }
+    });
+    let models = client.models("").unwrap();
+    let mut selection:crate::QuickModel=serde_json::from_value(json!({
+        "instanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high","fastMode":true}
+    })).unwrap();
+    assert!(models[0].accepts(&selection));
+    selection.instance_id = "antigravity".into();
+    assert!(!models.iter().any(|m| m.accepts(&selection)));
+    selection.instance_id = "claudeAgent".into();
+    let launch = client
+        .launch(&Submission {
+            destination: Destination::Quick(selection),
+            message: "What time?".into(),
+            png: b"test pixels".to_vec(),
+            request_id: uuid::Uuid::new_v4(),
+        })
+        .unwrap();
+    assert!(client.settle_answer(&launch).unwrap());
+    client.reopen_answer(&launch).unwrap();
+    service.join().unwrap();
+}

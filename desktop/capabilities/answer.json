@@ -1,0 +1,6 @@
+{
+  "identifier": "answer",
+  "description": "Allow dragging and resizing a Quick answer window",
+  "windows": ["answer-*"],
+  "permissions": ["core:window:allow-start-dragging", "core:window:allow-start-resize-dragging"]
+}

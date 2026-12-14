@@ -9,3 +9,28 @@ for (const icon of document.querySelectorAll("svg:not(.outline)")) {
 document.addEventListener("contextmenu", event => {
   if (!event.target.matches("textarea,input")) event.preventDefault();
 });
+
+function copyFeedback(button,text) {
+  const label = button.querySelector("span") || button;
+  const original = label.textContent;
+  let timer;
+  button.setAttribute("aria-live","polite");
+  button.onclick = async () => {
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      const field = document.createElement("textarea");
+      field.value = text;
+      document.body.append(field);
+      field.select();
+      try { copied = document.execCommand("copy"); }
+      catch { copied = false; }
+      finally { field.remove(); button.focus(); }
+    }
+    label.textContent = copied ? "Copied" : "Copy failed";
+    clearTimeout(timer);
+    timer = setTimeout(() => { label.textContent = original; },1800);
+  };
+}

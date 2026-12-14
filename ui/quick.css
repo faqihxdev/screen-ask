@@ -1,0 +1,28 @@
+form footer { gap:7px }
+#quick { margin-left:auto; display:flex; align-items:stretch; border-radius:22px; border:1px solid #383838; background:#141414; flex:none }
+#quick button { font-size:13px; min-height:34px; padding:0 10px }
+#quick svg { width:16px; height:16px }
+#askOnce { border-radius:22px 0 0 22px }
+#quick #chooseModel { border-left:1px solid #383838; min-width:32px; padding:0 7px; border-radius:0 22px 22px 0 }
+#chooseModel[aria-expanded=true] { background:#292929 }
+#chooseModel[aria-expanded=true] svg { transform:rotate(180deg) }
+#send { margin-left:2px; flex:none }
+#modelPicker { width:min(362px,100%); right:0; left:auto; overflow:hidden }
+#models { padding:5px 6px; overscroll-behavior:contain }
+#models button { display:flex; width:100%; justify-content:space-between; gap:5px; text-align:left; padding:6px 10px; min-height:42px; font-size:14px }
+#models button:focus-visible { outline-offset:-2px }
+#models button span { min-width:0; overflow-wrap:anywhere }
+#models small { display:block; font-size:12px; font-weight:400; color:#bbb }
+#models [aria-pressed=true] small { color:#555 }
+#models .group { padding:5px 10px }
+#settings { border-top:1px solid #383838; padding:7px 6px 0; font-size:13px; flex:none }
+#currentModel { color:#bbb; font-size:12px; margin:1px 10px 4px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+#settings label,#fast { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:0 10px; width:100%; min-height:34px; font-weight:500 }
+#effort { max-width:60%; border:1px solid #454545; border-radius:9px; padding:4px 8px; background:#171717; font:inherit; color:white }
+#fast i { width:31px; height:18px; background:#555; border-radius:20px; padding:3px }
+#fast i::before { content:""; display:block; width:12px; height:12px; border-radius:50%; background:white }
+#fast[aria-checked=true] i { background:white }
+#fast[aria-checked=true] i::before { margin-left:auto; background:black }
+@media(max-width:486px) { #resume { padding-inline:8px } #resume span { display:none } }
+@media(max-width:422px) { #askOnce span { display:none } #quick #askOnce { padding-inline:11px } }
+@media(max-height:575px) { #currentModel { display:none } #modelPicker { overflow-y:auto; scrollbar-width:none } #modelPicker .scroll-area { min-height:70px } }

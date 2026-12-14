@@ -130,12 +130,16 @@ impl Client {
             .is_some_and(|s| s.starts_with("text/event-stream"));
         decode(&reply.body_mut().read_to_string()?, sse, self.sequence)
     }
-    pub(super) fn tool(&mut self, name: &str, args: Value) -> Result<Value> {
+    pub(super) fn call(&mut self, name: &str, args: Value) -> Result<Value> {
         let result = self.rpc("tools/call", json!({"name":name,"arguments":args}))?;
         ensure!(
             result["isError"] != true,
             "T3 couldn’t complete {name}. Check the connection and project permissions."
         );
+        Ok(result)
+    }
+    pub(super) fn tool(&mut self, name: &str, args: Value) -> Result<Value> {
+        let result = self.call(name, args)?;
         if !result["structuredContent"].is_null() {
             return Ok(result["structuredContent"].clone());
         }

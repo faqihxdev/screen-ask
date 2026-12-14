@@ -14,7 +14,7 @@
   $("footer").hidden = !label && !reply;
   $("#copy").hidden = !reply;
   expand.hidden = !reply || (answer.scrollHeight <= answer.clientHeight && !body.includes("\n"));
-  let timer, feedback, done = false, expanded = false;
+  let timer, done = false, expanded = false;
   const close = act => {
     if (done) return;
     done = true;
@@ -55,24 +55,7 @@
       else if (!expand.hidden) expand.focus();
     }
   };
-  $("#copy").onclick = async () => {
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(body);
-      copied = true;
-    } catch {
-      const field = document.createElement("textarea");
-      field.value = body;
-      document.body.append(field);
-      field.select();
-      try { copied = document.execCommand("copy"); }
-      catch { copied = false; }
-      finally { field.remove(); $("#copy").focus(); }
-    }
-    $("#copy span").textContent = copied ? "Copied" : "Copy failed";
-    clearTimeout(feedback);
-    feedback = setTimeout(() => $("#copy span").textContent = "Copy",1800);
-  };
+  if (reply) copyFeedback($("#copy"),body);
   $(".close").onclick = () => close(false);
   $("#action").onclick = () => close(true);
   document.onkeydown = e => {

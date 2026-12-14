@@ -1,0 +1,44 @@
+article { position:fixed; inset:12px; border-radius:21px; padding:8px 14px 12px 17px; display:flex; flex-direction:column }
+header,footer { display:flex; align-items:center; gap:8px; flex:none }
+header { cursor:move; min-height:36px }
+.brand { stroke-width:2.6; width:21px; height:21px }
+circle { fill:white; stroke:none }
+#title,#model { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#title { flex:none; max-width:76%; font-weight:600 }
+#model { font-size:12px; color:#bcbcbc }
+.close { flex:none; margin-left:auto; margin-right:-6px }
+footer { justify-content:flex-end; margin-top:9px }
+button { font-size:13px; border-radius:20px }
+footer svg { width:16px; height:16px }
+#open { padding:0 14px }
+article:not(.ready) { justify-content:center }
+article:not(.ready) footer { position:absolute; right:55px; margin:0 }
+article:not(.ready) #open { font-size:12px; padding:0 10px; background:#1c1c1c; color:white }
+article:not(.ready) #open:hover { background:#303030 }
+article:not(.ready) #model { margin-right:118px }
+article.ready .scroll-area { flex:1 }
+#markdown { padding:2px 10px 2px 0; color:#ddd; font-size:14px; line-height:1.55; user-select:text; -webkit-user-select:text; overflow-wrap:anywhere }
+#markdown:focus-visible { outline:1px solid #666; outline-offset:-1px }
+#markdown :is(h1,h2,h3,h4,h5,h6,strong) { font-weight:630; color:white }
+#markdown :is(h1,h2,h3,h4,h5,h6) { margin:16px 0 6px; line-height:1.3; font-size:16px }
+#markdown h1 { font-size:20px }
+#markdown h2 { font-size:18px }
+#markdown :is(p,ul,ol,pre,blockquote,table) { margin:9px 0 }
+#markdown > :first-child { margin-top:0 }
+#markdown > :last-child { margin-bottom:0 }
+ul,ol { padding-left:22px }
+li+li { margin-top:4px }
+blockquote { padding-left:12px; border-left:3px solid #777 }
+hr { border:0; border-top:1px solid #444 }
+a { color:white; text-underline-offset:3px; text-decoration:underline; cursor:pointer }
+a:hover { text-decoration-thickness:2px }
+code { font:13px/1.5 ui-monospace,Consolas,monospace; background:#242424; border-radius:5px; padding:1px 4px }
+pre { background:#141414; border:1px solid #383838; border-radius:11px; overflow:hidden }
+pre code { display:block; padding:10px; background:none; overflow-x:auto; scrollbar-width:thin }
+pre button { margin-left:auto; display:flex; font-size:12px; color:#ccc; min-height:30px }
+table { border-collapse:collapse; display:block; overflow-x:auto; scrollbar-width:thin; font-size:13px }
+th,td { border:1px solid #424242; text-align:left; padding:6px 9px; min-width:68px }
+th { background:#1b1b1b; color:white }
+[data-resize] { position:fixed }
+@media(max-width:385px) { article:not(.ready) #model { display:none } }
+@media(max-height:170px) { article.ready { padding-block:3px } footer { margin-top:0 } button,header { min-height:29px } }

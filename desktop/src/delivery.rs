@@ -107,7 +107,7 @@ pub fn open(app: &AppHandle, link: Option<String>) {
     );
 }
 
-pub fn send(app: &AppHandle, request: Submission, reconnect: bool) {
+pub fn send(app: &AppHandle, request: Submission, reconnect: bool, monitor: tauri::Monitor) {
     worker(app, move |app| {
         let result = Client::open(reconnect).and_then(|mut c| {
             if reconnect {
@@ -118,13 +118,17 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool) {
         });
         match result {
             Ok(launch) => {
-                destinations::remember(&app, &request, &launch);
                 let title = match &request.destination {
+                    Destination::Quick(model) => {
+                        drop(request.png);
+                        return crate::answer::follow(&app, launch, monitor, model);
+                    }
                     Destination::New(p) => {
                         format!("Started in {}", p.as_ref().map_or("Scratch", |p| &p.title))
                     }
                     Destination::Reply(t) => format!("Sent to {}", t.title),
                 };
+                destinations::remember(&app, &request, &launch);
                 notice::show(
                     &app,
                     Notice::new(
@@ -177,31 +181,52 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool) {
                 };
                 notice::show(
                     &app,
-                    Notice::new(title, body, label, Action::Retry(Box::new(request), auth)),
+                    Notice::new(
+                        title,
+                        body,
+                        label,
+                        Action::Retry(Box::new(request), auth, monitor),
+                    ),
                 );
             }
         }
     })
 }
 
-fn follow(app: &AppHandle, launch: Launch) {
-    let status = (|| -> anyhow::Result<_> {
-        let mut client = Client::open(false)?;
-        for i in 0..720 {
-            std::thread::sleep(Duration::from_secs(if i < 10 { 2 } else { 10 }));
-            let update = client.read(&launch)?;
-            let title: String = match update.status.as_str() {
-                "preparing" | "queued" | "running" | "starting" => continue,
-                "completed" => "T3 replied".into(),
-                "waiting" => "T3 needs your input".into(),
-                "failed" => "T3 couldn’t finish the task".into(),
-                "cancelled" => "Thread cancelled".into(),
-                _ => "Thread stopped".into(),
-            };
-            return Ok((title, update.answer));
+pub fn reply(launch: &Launch, quick: bool) -> anyhow::Result<t3_client::Update> {
+    let mut client = Client::open(false)?;
+    for i in 0..720 {
+        let seconds = if quick && i < 30 {
+            1
+        } else if i < 10 || quick && i < 60 {
+            2
+        } else {
+            10
+        };
+        std::thread::sleep(Duration::from_secs(seconds));
+        let update = client.read(launch)?;
+        if !matches!(
+            update.status.as_str(),
+            "preparing" | "queued" | "running" | "starting"
+        ) {
+            return Ok(update);
         }
-        anyhow::bail!("Timeout")
-    })();
+    }
+    anyhow::bail!("Timeout")
+}
+
+pub fn title(status: &str) -> &'static str {
+    match status {
+        "completed" => "T3 replied",
+        "waiting" => "T3 needs your input",
+        "failed" => "T3 couldn’t finish the task",
+        "cancelled" => "Thread cancelled",
+        _ => "Thread stopped",
+    }
+}
+
+fn follow(app: &AppHandle, launch: Launch) {
+    let status = reply(&launch, false).map(|u| (title(&u.status).to_string(), u.answer));
     let notification = match status {
         Ok((title, Some(body))) => Notice::reply(title, body, launch.link),
         Ok((title, None)) => Notice::new(

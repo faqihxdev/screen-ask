@@ -1,8 +1,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod answer;
 mod capture;
 mod delivery;
 mod destinations;
+mod markdown;
 mod menu;
 mod notice;
 
@@ -21,6 +23,7 @@ struct State {
     frame: Mutex<Option<capture::Frozen>>,
     last_area: Mutex<Option<capture::Area>>,
     destinations: Mutex<destinations::Destinations>,
+    answers: Mutex<answer::Answers>,
     notices: Mutex<notice::Queue>,
 }
 
@@ -33,6 +36,11 @@ fn main() {
             capture::reveal,
             capture::cancel,
             capture::submit,
+            capture::models,
+            answer::answer_content,
+            answer::fit_answer,
+            answer::close_answer,
+            answer::open_link,
             destinations::destinations,
             notice::content,
             notice::resize_reply,

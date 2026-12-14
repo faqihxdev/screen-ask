@@ -23,4 +23,4 @@ if ($IsWindows) {
 } else {
     ./target/release/screenask --check-ui
 }
-Write-Host 'Embedded capture and notification checks passed.'
+Write-Host 'Embedded capture, notification and Quick answer checks passed.'

@@ -8,7 +8,7 @@ pub enum Action {
     None,
     Connect,
     Open(Option<String>),
-    Retry(Box<t3_client::Submission>, bool),
+    Retry(Box<t3_client::Submission>, bool, tauri::Monitor),
 }
 
 #[derive(serde::Serialize)]
@@ -247,7 +247,7 @@ fn advance(app: &AppHandle) {
         match n.action {
             Action::Open(link) => delivery::open(app, link),
             Action::Connect => delivery::refresh(app, true),
-            Action::Retry(req, auth) => delivery::send(app, *req, auth),
+            Action::Retry(req, auth, monitor) => delivery::send(app, *req, auth, monitor),
             Action::None => (),
         }
     }
