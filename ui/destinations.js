@@ -70,6 +70,7 @@ const routes = (() => {
     }
     directory = data;
     threadText = null;
+    rendered = null;
     display();
     if (!picker.hidden) populate();
   }

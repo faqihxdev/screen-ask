@@ -244,3 +244,64 @@ fn waits_for_exact_run_and_handles_timeouts_input_and_older_servers() {
         service.join().unwrap();
     }
 }
+
+#[test]
+fn unavailable_wait_tool_falls_back_on_rpc_and_tool_errors() {
+    for error in [
+        json!({"error":{"code":-32601,"message":"Unknown method"}}),
+        json!({"result":{"isError":true,"content":[{"type":"text","text":"Unknown tool"}]}}),
+    ] {
+        check_poll_fallback(error, true);
+    }
+}
+
+#[test]
+fn ordinary_reply_backs_off_when_wait_wakes_early() {
+    check_poll_fallback(
+        json!({"result":{"structuredContent":{
+            "threadId":"t","runId":"r","status":"running","timedOut":false
+        }}}),
+        false,
+    );
+}
+
+fn check_poll_fallback(wait_response: Value, quick: bool) {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = local_client(&server);
+    let service = thread::spawn(move || {
+        let wait = super::fixture::exchange_raw(&server, "/mcp", wait_response);
+        let timeout = if quick { 1000 } else { 2000 };
+        assert_eq!(wait["name"], "t3_thread_wait");
+        assert_eq!(wait["arguments"]["timeoutMs"], timeout);
+        if !quick {
+            let pending = exchange(
+                &server,
+                "/mcp",
+                json!({
+                    "recentRuns":[{"runId":"r","status":"running"}],"items":[]
+                }),
+            );
+            assert_eq!(pending["name"], "t3_thread_read");
+        }
+        let start = std::time::Instant::now();
+        let read = exchange(
+            &server,
+            "/mcp",
+            json!({
+                "recentRuns":[{"runId":"r","status":"completed"}],"items":[]
+            }),
+        );
+        assert_eq!(read["name"], "t3_thread_read");
+        assert!(start.elapsed() >= Duration::from_millis(timeout - 100));
+    });
+    let launch = crate::Launch {
+        thread_id: "t".into(),
+        run_id: "r".into(),
+        link: None,
+    };
+    assert_eq!(
+        client.wait_for_reply(&launch, quick).unwrap().status,
+        "completed"
+    );
+    service.join().unwrap();
+}

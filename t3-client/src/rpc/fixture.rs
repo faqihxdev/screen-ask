@@ -5,6 +5,15 @@ use std::{
 };
 
 pub(super) fn exchange(listener: &TcpListener, expected: &str, reply: Value) -> Value {
+    let payload = if expected == "/mcp" {
+        json!({"result":{"structuredContent":reply}})
+    } else {
+        reply
+    };
+    exchange_raw(listener, expected, payload)
+}
+
+pub(super) fn exchange_raw(listener: &TcpListener, expected: &str, mut reply: Value) -> Value {
     let (mut stream, _) = listener.accept().unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -27,10 +36,8 @@ pub(super) fn exchange(listener: &TcpListener, expected: &str, reply: Value) -> 
     input.read_exact(&mut body).unwrap();
     let (args, response) = if expected == "/mcp" {
         let request: Value = serde_json::from_slice(&body).unwrap();
-        (
-            request["params"].clone(),
-            json!({"id":request["id"],"result":{"structuredContent":reply}}).to_string(),
-        )
+        reply["id"] = request["id"].clone();
+        (request["params"].clone(), reply.to_string())
     } else {
         if let Some(bytes) = reply.as_u64() {
             assert_eq!(body.len() as u64, bytes)

@@ -140,6 +140,7 @@ const quickPicker = (() => {
   function start() {
     initial = load().then(() => true, () => false);
   }
+  const favouritesFirst = (a,b) => Number(!!b.favorite)-Number(!!a.favorite);
   function cachedMatches(q) {
     const term = q.toLowerCase();
     return [...catalog.values()].filter(m =>
@@ -164,17 +165,18 @@ const quickPicker = (() => {
         }
       } catch {}
       if (!visible() || id !== revision) return;
+      results.sort(favouritesFirst);
       const buttons = [...list.querySelectorAll("button")];
       if (buttons.length && buttons.length === results.length &&
           buttons.every((b,i) => b.dataset.model === key(results[i]))) return;
-      const focused = document.activeElement.dataset.model, top = list.scrollTop;
+      const focused = document.activeElement?.dataset.model, top = list.scrollTop;
       render(results);
       list.scrollTop = top;
       if (focused) [...list.querySelectorAll("button")].find(b => b.dataset.model === focused)?.focus({preventScroll:true});
       return;
     }
     const results = [...catalog.values()];
-    results.sort((a,b) => Number(b.favorite)-Number(a.favorite));
+    results.sort(favouritesFirst);
     render(results,!current ? loaded ? "Choose an available model for Quick answer." : "Couldn’t load models. Reopen to retry." : "");
     list.scrollTop = 0;
     list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
@@ -225,7 +227,7 @@ const quickPicker = (() => {
     ++revision;
     const q = search.value.trim();
     if (!q) return populate();
-    const matches = cachedMatches(q);
+    const matches = cachedMatches(q).sort(favouritesFirst);
     render(matches,matches.length ? "" : "Searching…");
     list.scrollTop = 0;
     timer = setTimeout(populate,180);

@@ -457,6 +457,7 @@ async function drawScreen(canvas) {
   const webview = window.chrome?.webview;
   if (webview?.releaseBuffer) {
     const drawn = await new Promise(resolve => {
+      let expired = false;
       const finish = ok => {
         clearTimeout(timer);
         webview.removeEventListener("sharedbufferreceived",receive);
@@ -465,15 +466,19 @@ async function drawScreen(canvas) {
       const receive = event => {
         const buffer = event.getBuffer();
         try {
-          draw(buffer);
-          finish(true);
+          if (!expired) draw(buffer);
+          finish(!expired);
         } catch {
           finish(false);
         } finally {
           webview.releaseBuffer(buffer);
         }
       };
-      const timer = setTimeout(() => finish(false),500);
+      // A late mapping still needs releasing, but must never repaint the fallback.
+      const timer = setTimeout(() => {
+        expired = true;
+        resolve(false);
+      },500);
       webview.addEventListener("sharedbufferreceived",receive);
       invoke("share_pixels").then(sent => { if (!sent) finish(false); }, () => finish(false));
     });

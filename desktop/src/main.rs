@@ -72,10 +72,16 @@ fn main() {
                 #[cfg(feature = "perf")]
                 perf::prepare(app.handle(), start);
                 let size = monitor.size();
+                let mut rgba = vec![255; size.width as usize * size.height as usize * 4];
+                for (y, row) in rgba.chunks_exact_mut(size.width as usize * 4).enumerate() {
+                    for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                        *pixel = [x as u8, y as u8, ((x >> 8) + 37 * (y >> 8)) as u8, 255];
+                    }
+                }
                 let frame = capture_core::Frame {
                     width: size.width,
                     height: size.height,
-                    rgba: vec![255; size.width as usize * size.height as usize * 4],
+                    rgba,
                 };
                 #[cfg(feature = "perf")]
                 perf::mark(app.handle(), "overlay");
