@@ -151,6 +151,12 @@ pub fn open_overlay(app: &AppHandle, monitor: tauri::Monitor, frame: Frame) -> R
         .resizable(false)
         .always_on_top(true)
         .visible_on_all_workspaces(true)
+        .on_navigation(|url| {
+            matches!(
+                (url.scheme(), url.host_str()),
+                ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+            ) && matches!(url.path(), "/" | "/index.html")
+        })
         .disable_drag_drop_handler()
         .build()?;
     #[cfg(windows)]
@@ -247,6 +253,53 @@ pub fn pixels(app: AppHandle, window: WebviewWindow) -> Result<tauri::ipc::Respo
     Ok(tauri::ipc::Response::new(
         frame.as_ref().ok_or("No capture")?.image.rgba.clone(),
     ))
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub async fn share_pixels(app: AppHandle, window: WebviewWindow) -> Result<bool, String> {
+    if window.label() != "capture" {
+        return Err("Invalid window".into());
+    }
+    let (tx, mut rx) = tauri::async_runtime::channel(1);
+    window
+        .with_webview(move |view| {
+            let state = app.state::<State>();
+            let frame = state.frame.lock().unwrap();
+            let sent = frame
+                .as_ref()
+                .is_some_and(|f| post_buffer(view, &f.image.rgba).is_ok());
+            let _ = tx.try_send(sent);
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(rx.recv().await.unwrap_or(false))
+}
+
+#[cfg(windows)]
+fn post_buffer(view: tauri::webview::PlatformWebview, rgba: &[u8]) -> Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY, ICoreWebView2_17, ICoreWebView2Environment12,
+    };
+    use windows_core::{Interface, PCWSTR};
+    let environment = view.environment().cast::<ICoreWebView2Environment12>()?;
+    // The fresh mapping has exactly rgba.len() bytes and stays private until the copy finishes.
+    unsafe {
+        let target = view
+            .controller()
+            .CoreWebView2()?
+            .cast::<ICoreWebView2_17>()?;
+        let buffer = environment.CreateSharedBuffer(rgba.len() as u64)?;
+        let mut dest = std::ptr::null_mut();
+        buffer.Buffer(&mut dest)?;
+        anyhow::ensure!(!dest.is_null(), "Missing shared buffer");
+        std::ptr::copy_nonoverlapping(rgba.as_ptr(), dest, rgba.len());
+        target.PostSharedBufferToScript(
+            &buffer,
+            COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY,
+            PCWSTR::null(),
+        )?;
+    }
+    Ok(())
 }
 
 #[tauri::command]

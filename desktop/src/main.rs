@@ -37,6 +37,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             capture::metadata,
             capture::pixels,
+            #[cfg(windows)]
+            capture::share_pixels,
             capture::reveal,
             capture::cancel,
             capture::submit,

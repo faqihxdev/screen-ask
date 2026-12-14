@@ -12,7 +12,7 @@
     }));
     routes.update({projects:[project],threads,history:{}});
     select({x:100,y:120,w:400,h:240});
-    const metrics = {};
+    const metrics = {shared:performance.getEntriesByName("sharedFrame").length};
     gesture = {mode:"resize",bar:toolbar.getBoundingClientRect()};
     form.hidden = true;
     metrics.resize = ms(240,i => {
@@ -43,6 +43,10 @@
     metrics.narrow = ms(12,i=>search(i%2 ? "tok 124" : "tok 122"));
     if (document.querySelectorAll("#projects [role=option]").length!==1) throw Error("Wrong result");
     routes.close();
+    const screen = $("#screen").getContext("2d");
+    for (const [x,y] of [[0,0],[width-1,height-1]]) {
+      if (!screen.getImageData(x,y,1,1).data.every(v=>v===255)) throw Error("Wrong pixels");
+    }
     invoke("measured",{metrics});
   } catch (error) {
     invoke("measured",{metrics:{[String(error)]:1}});

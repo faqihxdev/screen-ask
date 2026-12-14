@@ -451,6 +451,39 @@ async function submit(once) {
     layout();
   }
 }
+async function drawScreen(canvas) {
+  const draw = buffer => canvas.getContext("2d",{alpha:false}).putImageData(
+    new ImageData(new Uint8ClampedArray(buffer),width,height),0,0);
+  const webview = window.chrome?.webview;
+  if (webview?.releaseBuffer) {
+    const drawn = await new Promise(resolve => {
+      const finish = ok => {
+        clearTimeout(timer);
+        webview.removeEventListener("sharedbufferreceived",receive);
+        resolve(ok);
+      };
+      const receive = event => {
+        const buffer = event.getBuffer();
+        try {
+          draw(buffer);
+          finish(true);
+        } catch {
+          finish(false);
+        } finally {
+          webview.releaseBuffer(buffer);
+        }
+      };
+      const timer = setTimeout(() => finish(false),500);
+      webview.addEventListener("sharedbufferreceived",receive);
+      invoke("share_pixels").then(sent => { if (!sent) finish(false); }, () => finish(false));
+    });
+    if (drawn) {
+      performance.mark("sharedFrame");
+      return;
+    }
+  }
+  draw(await invoke("pixels"));
+}
 async function initialize() {
   let destinations,refresh,previous;
   ({width,height,destinations,refresh,previous} = await invoke("metadata"));
@@ -458,7 +491,7 @@ async function initialize() {
   const canvas = $("#screen");
   canvas.width = width;
   canvas.height = height;
-  const bytes = new Uint8ClampedArray(await invoke("pixels"));
+  await drawScreen(canvas);
   // WebView2 rounds the viewport outward at fractional display scaling.
   const nativeWidth = width / devicePixelRatio, nativeHeight = height / devicePixelRatio;
   const native = Math.abs(nativeWidth-innerWidth) <= 1 && Math.abs(nativeHeight-innerHeight) <= 1;
@@ -471,7 +504,6 @@ async function initialize() {
   }
   canvas.style.width = px(frameWidth);
   canvas.style.height = px(frameHeight);
-  canvas.getContext("2d",{alpha:false}).putImageData(new ImageData(bytes,width,height),0,0);
   ready = true;
   const screenBounds = canvas.getBoundingClientRect();
   await invoke("reveal", {loaded:true,viewport:[screenBounds.x,screenBounds.y,screenBounds.width,screenBounds.height,devicePixelRatio]});
