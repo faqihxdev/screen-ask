@@ -2,7 +2,7 @@
 
 A Windows tray and macOS menu bar app for asking T3 Code about anything on your screen.
 
-Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to freeze the display under your pointer. Drag a box, type or dictate a question, and press **Enter**. ScreenAsk opens a new thread in **Scratch** or the project you choose. You can keep working and open the thread from the reply notification.
+Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to freeze the display under your pointer. Drag a box, type or dictate a question, and press **Enter**. Each capture starts in **Scratch**. Choose a project to start a new thread there, or pick an existing thread to ask a follow-up.
 
 [Checks](https://github.com/faqihxdev/screenask/actions/workflows/check.yml)
 
@@ -13,9 +13,9 @@ Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to
 
 ## Architecture
 
-The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. When you start a capture, `xcap` reads one frame from the monitor under your pointer. The [capture overlay](ui/) displays that frame and sends the crop coordinates, pen strokes, prompt, and project back to Rust.
+The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. When you start a capture, `xcap` reads one frame from the monitor under your pointer. The [capture overlay](ui/) displays that frame and sends the crop coordinates, pen strokes, prompt, and chosen destination back to Rust.
 
-[capture-core](capture-core/src/lib.rs) validates the crop, draws the strokes onto the selected pixels, and encodes a PNG. The toolbar, prompt, and dimming stay out of the image. [t3-client](t3-client/src/) uploads the PNG to T3 Code over the local loopback connection, launches the thread, and checks the run for a reply. The desktop app creates the capture and notification windows on demand.
+[capture-core](capture-core/src/lib.rs) validates the crop, draws the strokes onto the selected pixels, and encodes a PNG. The toolbar, prompt, and dimming stay out of the image. [t3-client](t3-client/src/) uploads the PNG to T3 Code over the local loopback connection, starts or continues a thread, and checks the run for a reply. The desktop app creates the capture and notification windows on demand.
 
 ![ScreenAsk architecture. The desktop app coordinates the shortcut, overlay, and notifications. It passes the frozen frame and selection to capture-core, then sends the resulting PNG and prompt through t3-client to local T3 Code.](docs/images/architecture.svg)
 
@@ -26,13 +26,14 @@ The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. Wh
 | Area or full display | Drag to select an area or press **Space** for the current display. Drag inside the crop to move it, drag a corner to resize it, or drag outside to start over. |
 | Pen and undo | Circle a detail with **Pen** or use the curved arrow to undo a stroke. Marks stay on the same pixels as you adjust the crop, switch to **Screen**, or return to **Area**. |
 | Voice or keyboard | The prompt takes focus after selection. With Dictate running, hold **Caps Lock** to speak and release it to paste the transcript. |
-| Project selection | Keep **Scratch** for a quick question or search for a project to give T3 the relevant workspace. Each new thread inherits its project's defaults. |
-| Background replies | A notification confirms the launch. Another previews the answer or tells you when T3 needs input. Choose **Open** to continue in the thread. |
-| Delivery recovery | If delivery fails, retry with the same image and prompt. If the connection expired, **Connect and retry** pairs again before resending. |
+| Follow-ups | After your first successful send, **Resume** selects the last thread you used through ScreenAsk. Review the destination, then press **Enter** to send. |
+| Projects and threads | Click **Scratch** to see recent T3 threads or search by title. Choose a project for a new thread with its defaults, or use the chevron to browse its threads. Your last named project stays near the top even after you use Scratch. |
+| Background replies | A notification confirms delivery. Another previews the answer or tells you when T3 needs input. Choose **Open** to continue in the thread. |
+| Delivery recovery | **Retry** keeps the image and prompt. If T3 doesn't confirm a follow-up, choose **Check thread** to see whether it arrived before sending it again. |
 
 ### Overlay states
 
-![ScreenAsk capture tools, a prompt with Scratch selected, project search, and notifications for a reply and a failed delivery.](docs/images/overlay-states.png)
+![ScreenAsk capture tools, Resume, the thread and project picker, and notifications for new threads, follow-ups, and replies.](docs/images/overlay-states.png)
 
 ## Setup
 
@@ -62,7 +63,7 @@ The script installs and launches `~/Applications/ScreenAsk.app`. Allow **Screen 
 
 Choose **Connect to T3 Code** from the tray or menu bar. ScreenAsk requests **Full access** for the connection. A project running in Full access mode can execute commands and change files without further approval. Check the project's settings before sending a task.
 
-Use **Refresh projects** after adding a project. The same menu lets you open the latest thread, enable **Start at sign-in**, or choose **Show notification** to reach its buttons by keyboard.
+Use **Refresh projects** to reload projects and threads immediately. The same menu lets you open the latest thread, enable **Start at sign-in**, or choose **Show notification** to reach its buttons by keyboard.
 
 ### Shortcuts
 
@@ -73,7 +74,9 @@ Use **Refresh projects** after adding a project. The same menu lets you open the
 | Space | Select the full display when no area is selected |
 | F2 | Hide or restore the controls to draw underneath them |
 | Ctrl + Z / Command + Z | Undo a pen stroke or the latest text edit |
-| ↑ / ↓, then Enter | Choose a project from the search results |
+| Ctrl + K / Command + K | Search projects and threads while composing a question |
+| ↑ / ↓, then Enter | Choose a destination and return to the prompt |
+| → on a project | Browse its threads. Press Esc to return to all destinations. |
 | Shift + Enter | Insert a line break in the prompt |
 | Enter | Send the question and selection to T3 Code |
 | Esc | Cancel a drag, close the picker, restore hidden controls, or leave Pen mode. Press again as needed to cancel the capture. |
@@ -81,6 +84,7 @@ Use **Refresh projects** after adding a project. The same menu lets you open the
 ## Access and privacy
 
 - **Capture.** ScreenAsk keeps the frozen display in memory and leaves the clipboard untouched. When you send, T3 Code receives the prompt and a PNG of the selected pixels and visible marks. Its configured provider processes the prompt and image.
+- **Destinations.** ScreenAsk refreshes project and thread metadata in the background. It saves only the last successful thread ID and last named project ID locally for the picker. Titles stay in memory.
 - **Connection.** ScreenAsk pairs through the T3 CLI and stores the credential with Windows DPAPI or the macOS login Keychain. It requests `orchestration:read`, `orchestration:operate`, `settings:write`, and `source-control:write`. Revoke access in T3 Code under **Sharing & access**.
 - **Notifications.** Previews can show your prompt and the answer. A failed submission stays in memory until you retry, dismiss it, or quit. Quitting stops reply checks and leaves launched threads running.
 
@@ -101,6 +105,6 @@ The [check script](check.ps1) requires PowerShell 7 and Node.js on both platform
 | --- | --- |
 | `cargo test --locked --workspace --release` | Rust tests for cropping, markup, pairing, and T3 requests |
 | `target/release/screenask --check-ui` | Hidden capture and notification windows using generated pixels, without reading a display or contacting T3 |
-| `cargo run --release --example synthetic` | Project discovery through an existing T3 connection |
+| `cargo run --release --example synthetic` | Project and thread discovery through an existing T3 connection |
 
 **Live test.** Adding `-- --live` to the last command creates a real Scratch thread and asks the configured provider to read four digits from a generated image.

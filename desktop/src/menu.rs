@@ -119,7 +119,13 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 }
             }
             "open" => {
-                let link = app.state::<State>().latest.lock().unwrap().clone();
+                let link = app
+                    .state::<State>()
+                    .destinations
+                    .lock()
+                    .unwrap()
+                    .latest()
+                    .and_then(|t| t.link.clone());
                 delivery::open(app, link);
             }
             "login" => {

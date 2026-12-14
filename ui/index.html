@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="capture.css">
 <script defer src="common.js"></script>
+<script defer src="destinations.js"></script>
 <script defer src="capture.js"></script>
 <body>
 <main tabindex="-1" aria-label="Select part of your screen">
@@ -31,17 +32,26 @@
 <form class="panel" hidden>
   <textarea rows="1" aria-label="Ask T3 Code" placeholder="Ask T3 about this selection…" spellcheck="true"></textarea>
   <footer>
-    <button id="project" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="projects">
-      <svg><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+    <button id="project" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="picker" aria-keyshortcuts="Control+k Meta+k">
+      <svg id="folder"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+      <svg id="chat" hidden><path d="M6 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 4Z"/></svg>
       <span>Scratch</span><svg class="chevron"><path d="m7 10 5 5 5-5"/></svg>
     </button>
+    <button id="resume" type="button" hidden><svg><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg><span></span></button>
     <div id="hint">Shift + Enter for newline</div>
     <button id="send" type="submit" disabled aria-label="Send to T3 Code (Enter)" title="Send (Enter)"><svg><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
   </footer>
-  <section class="panel" hidden>
-    <input type="search" role="combobox" aria-controls="projects" aria-expanded="true" aria-autocomplete="list" aria-label="Search projects" placeholder="Search projects" autocomplete="off">
+  <div id="route" role="status" hidden></div>
+  <section id="picker" class="panel" role="dialog" aria-label="Choose destination" hidden>
+    <div class="search">
+      <button type="button" id="back" aria-label="All destinations" title="All destinations" hidden><svg><path d="m14 6-6 6 6 6"/></svg></button>
+      <svg id="glass"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-2 5 6 6"/></svg>
+      <input type="search" role="combobox" aria-controls="projects" aria-expanded="true" aria-autocomplete="list" aria-label="Search threads and projects" placeholder="Search threads and projects" autocomplete="off">
+      <button type="button" id="dismiss" aria-label="Close picker" title="Close (Esc)"><svg><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
     <div id="projects" role="listbox" aria-label="Destination"></div>
-    <p role="status" hidden>No matching projects</p>
+    <p role="status" hidden>No matching threads or projects</p>
+    <div id="pickerHint">↑ ↓ Navigate · Enter Choose · → Browse project</div>
   </section>
   <div role="alert" hidden></div>
 </form>

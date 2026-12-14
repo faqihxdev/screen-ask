@@ -1,11 +1,10 @@
 "use strict";
 const surface = $("main"), box = $("#selection"), marks = $("#marks");
 const form = $("form"), promptBox = $("textarea"), picker = $("section");
-const search = $("input"), list = $("#projects"), destination = $("#project");
 const toolbar = $("nav");
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
 const px = value => value + "px";
-let width, height, projects, target = null, active = 0;
+let width, height;
 let rect, gesture, pen = false, strokes = [], sending = false;
 let ready = false, restoreTimer, press;
 let lastArea = null, inkEditedLast = false;
@@ -66,7 +65,7 @@ function layout() {
   Object.assign(form.style, { left:px(left), top:px(top) });
   const above = top-toolbarBottom-20;
   const below = innerHeight-top-fh-20, up = above > below;
-  picker.style.maxHeight = px(Math.min(344,Math.max(above,below)));
+  picker.style.maxHeight = px(Math.min(421,Math.max(above,below)));
   picker.style.top = up ? "auto" : "calc(100% + 8px)";
   picker.style.bottom = up ? "calc(100% + 8px)" : "auto";
 }
@@ -191,7 +190,7 @@ surface.onpointerdown = e => {
   if (gesture || e.button !== 0 || !ready) return;
   e.preventDefault();
   $("#restore").hidden = true;
-  if (!picker.hidden) { closePicker(); return; }
+  if (!picker.hidden) { routes.close(); return; }
   const inside = box.contains(e.target);
   if (pen && !inside) return;
   if (!pen && whole()) return;
@@ -268,64 +267,6 @@ surface.onlostpointercapture = e => {
   layout();
   if (rect && !document.body.classList.contains("clear")) promptBox.focus();
 };
-function closePicker() {
-  picker.hidden = true;
-  destination.setAttribute("aria-expanded","false");
-  promptBox.focus();
-}
-function highlight(index, scroll = true) {
-  if (!list.children.length) return;
-  active = (index + list.children.length) % list.children.length;
-  list.querySelector(".active")?.classList.remove("active");
-  const item = list.children[active];
-  item.classList.add("active");
-  search.setAttribute("aria-activedescendant", item.id);
-  if (scroll) item.scrollIntoView({block:"nearest"});
-}
-function scrollHint() {
-  list.classList.toggle("more", list.scrollHeight-list.scrollTop > list.clientHeight+1);
-}
-list.onscroll = scrollHint;
-function populate() {
-  list.replaceChildren();
-  search.removeAttribute("aria-activedescendant");
-  let selected = 0;
-  for (const p of projects) {
-    if (!p.title.toLowerCase().includes(search.value.trim().toLowerCase())) continue;
-    const option = document.createElement("div");
-    option.id = "option-" + list.children.length;
-    option.setAttribute("role","option");
-    const isSelected = p.id === target;
-    option.setAttribute("aria-selected",isSelected);
-    option.textContent = p.title;
-    if (isSelected) {
-      selected = list.children.length;
-      option.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>');
-    }
-    option.onclick = () => {
-      target = p.id;
-      $("#project span").textContent = destination.title = p.title;
-      closePicker();
-    };
-    option.onpointermove = () => highlight(Number(option.id.slice(7)), false);
-    list.append(option);
-  }
-  $("section p").hidden = !!list.children.length;
-  scrollHint();
-  highlight(selected);
-}
-destination.onclick = () => {
-  if (!picker.hidden) return closePicker();
-  search.value = "";
-  picker.hidden = false;
-  destination.setAttribute("aria-expanded","true");
-  populate();
-  search.focus();
-};
-search.oninput = populate;
-document.addEventListener("pointerdown", e => {
-  if (!picker.hidden && !picker.contains(e.target) && !destination.contains(e.target) && !surface.contains(e.target)) closePicker();
-});
 document.onkeydown = e => {
   if (e.isComposing || e.keyCode === 229) return;
   if (!ready) {
@@ -334,25 +275,16 @@ document.onkeydown = e => {
   }
   if (!gesture && (e.key === "F2" || (e.key === "Escape" && document.body.classList.contains("clear")))) {
     e.preventDefault();
-    if (!picker.hidden) closePicker();
+    if (!picker.hidden) routes.close();
     return toggleControls();
   }
-  if (!picker.hidden) {
-    if (["ArrowDown","ArrowUp","Enter","Escape","Tab"].includes(e.key)) {
-      e.preventDefault();
-      if (e.key === "Enter") {
-        const option = list.children[active];
-        if (!option || e.repeat) return;
-        const row = option.getBoundingClientRect(), viewport = list.getBoundingClientRect();
-        if (row.bottom <= viewport.top || row.top >= viewport.bottom) {
-          highlight(active);
-        } else option.click();
-      }
-      else if (e.key.startsWith("Arrow")) highlight(active + (e.key==="ArrowDown" ? 1 : -1));
-      else closePicker();
-    }
+  if (rect && !gesture && !form.hidden && !document.body.classList.contains("clear") &&
+      (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="k") {
+    e.preventDefault();
+    if (!e.repeat) routes.open();
     return;
   }
+  if (!picker.hidden) return routes.key(e);
   if (e.key === "Escape") {
     if (e.repeat) return;
     if (gesture) return abortGesture();
@@ -390,20 +322,21 @@ form.onsubmit = async e => {
   $("[role=alert]").hidden = true;
   sending = $("#send").disabled = true;
   try {
-    await invoke("submit", {selection:{rect:bounds(),strokes:strokes.filter(visibleStroke),scale:sx()},message,project:target});
+    await invoke("submit", {selection:{rect:bounds(),strokes:strokes.filter(visibleStroke),scale:sx()},message,...routes.selection()});
   } catch (error) {
     sending = $("#send").disabled = false;
     const alert = $("[role=alert]");
     alert.hidden = false;
-    alert.textContent = String(error).includes("Refresh projects")
-      ? "Choose another project or refresh projects from the menu."
+    alert.textContent = /refresh projects/i.test(String(error))
+      ? "Choose another destination or refresh projects from the menu."
       : "Couldn’t send the selection. Try again or capture a new area.";
     layout();
   }
 };
 async function initialize() {
-  [width,height,projects] = await invoke("metadata");
-  projects.unshift({id:null,title:"Scratch"});
+  let data, refresh;
+  [width,height,data,refresh] = await invoke("metadata");
+  routes.update(data);
   const canvas = $("#screen");
   canvas.width = width;
   canvas.height = height;
@@ -419,6 +352,7 @@ async function initialize() {
   ready = true;
   const screenBounds = canvas.getBoundingClientRect();
   await invoke("reveal", {loaded:true,viewport:[screenBounds.x,screenBounds.y,screenBounds.width,screenBounds.height,devicePixelRatio]});
+  if (refresh) routes.refresh(data);
 }
 initialize().catch(async () => {
   ready = false;

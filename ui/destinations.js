@@ -1,0 +1,238 @@
+"use strict";
+
+const routes = (() => {
+  const button = $("#project"), resume = $("#resume"), picker = $("#picker");
+  const list = $("#projects"), search = $(".search input"), back = $("#back");
+  const scratch = {id:null,title:"Scratch"};
+  let directory, pending, scope, options = [], active = 0;
+  let project = scratch, thread = null;
+
+  function icon(id) {
+    const copy = $(id).cloneNode(true);
+    copy.removeAttribute("hidden");
+    copy.removeAttribute("id");
+    return copy;
+  }
+
+  function summary(t) {
+    if (["preparing","queued","starting","running"].includes(t.status)) return "Running";
+    if (t.status === "waiting") return "Waiting";
+    const minutes = Math.floor((Date.now() - Date.parse(t.updated))/60000);
+    if (!Number.isFinite(minutes)) return "";
+    if (minutes < 1) return "Now";
+    if (minutes < 60) return minutes + " min";
+    if (minutes < 1440) return Math.floor(minutes/60) + " hr";
+    return Math.floor(minutes/1440) + " d";
+  }
+
+  function display() {
+    const last = directory.threads.find(t => t.id === directory.history.thread);
+    resume.hidden = !last || !!thread || project !== scratch;
+    if (last) {
+      $("#resume span").textContent = "Resume " + last.title;
+      resume.title = "Last used in ScreenAsk · " + (last.project || scratch).title + " / " + last.title;
+      resume.onclick = () => choose(last.project || scratch,last);
+    }
+    $("#hint").hidden = !resume.hidden || !!thread;
+    $("#folder").toggleAttribute("hidden",!!thread);
+    $("#chat").toggleAttribute("hidden",!thread);
+    button.classList.toggle("reply",!!thread);
+    $("#project span").textContent = (thread || project).title;
+    const label = thread ? "Reply in " + project.title + " / " + thread.title : "New thread in " + project.title;
+    button.title = label + " · Choose destination (Ctrl or ⌘ K)";
+    button.setAttribute("aria-label",button.title);
+    $("#send").title = label + " (Enter)";
+    $("#route").hidden = !thread;
+    if (thread) $("#route").textContent = "Reply in " + project.title +
+      (["Running","Waiting"].includes(summary(thread)) ? " · " + summary(thread) : "");
+  }
+
+  function update(data) {
+    // Keep the row under the pointer stable while the user is choosing.
+    if (!picker.hidden && (directory.projects.length || directory.threads.length)) {
+      pending = data;
+      return;
+    }
+    directory = data;
+    display();
+    if (!picker.hidden) populate();
+  }
+
+  async function refresh(data) {
+    try {
+      for (let i=0; i<12; i++) {
+        const result = await invoke("destinations");
+        if (result) return update(result);
+        await new Promise(resolve => setTimeout(resolve,250));
+      }
+    } catch {}
+    update({...data,unavailable:true});
+  }
+
+  function close() {
+    picker.hidden = true;
+    button.setAttribute("aria-expanded","false");
+    if (pending) { update(pending); pending = null; }
+    $("textarea").focus();
+  }
+
+  function choose(p,t) {
+    project = p;
+    thread = t;
+    close();
+    display();
+    $("form [role=alert]").hidden = true;
+    layout();
+  }
+
+  function highlight(index,scroll = true) {
+    if (!options.length) return;
+    options[active]?.row.classList.remove("active");
+    active = (index + options.length) % options.length;
+    const {row} = options[active];
+    row.classList.add("active");
+    search.setAttribute("aria-activedescendant",row.id);
+    if (scroll) row.scrollIntoView({block:"nearest"});
+  }
+
+  function group(title,items) {
+    if (!items.length) return;
+    const heading = document.createElement("div");
+    heading.className = "group";
+    heading.textContent = title;
+    const block = document.createElement("div");
+    block.setAttribute("role","group");
+    block.setAttribute("aria-label",title);
+    block.append(heading);
+    for (const {p,t=null} of items) {
+      const index = options.length;
+      const selected = project.id === p.id && thread?.id === t?.id;
+      const row = document.createElement("div");
+      row.id = "option-" + index;
+      row.setAttribute("role","option");
+      row.setAttribute("aria-selected",selected);
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = t ? t.title : scope ? "New thread in " + p.title : p.title;
+      row.append(icon(t ? "#chat" : "#folder"),name);
+      if (t) {
+        const meta = document.createElement("span");
+        meta.className = "meta";
+        meta.textContent = [scope ? "" : p.title, summary(t)].filter(Boolean).join(" · ");
+        row.title = p.title + " / " + t.title;
+        row.append(meta);
+      } else if (directory.history.project === p.id && p.id && !scope) {
+        const recent = document.createElement("span");
+        recent.className = "meta";
+        recent.textContent = "Last used";
+        row.append(recent);
+      }
+      if (selected) row.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>');
+      const canBrowse = !t && !scope;
+      if (canBrowse) {
+        const more = document.createElement("span");
+        more.className = "browse";
+        more.title = "Browse threads in " + p.title;
+        more.append(icon(".chevron"));
+        row.append(more);
+        row.setAttribute("aria-description","Right arrow to browse threads");
+      }
+      row.onclick = e => {
+        if (canBrowse && e.target.closest(".browse")) browse(p);
+        else choose(p,t);
+      };
+      row.onpointermove = () => highlight(index,false);
+      block.append(row);
+      options.push({row,p,canBrowse});
+    }
+    list.append(block);
+  }
+
+  function populate() {
+    const q = search.value.trim().toLowerCase();
+    const matches = s => s.toLowerCase().includes(q);
+    list.replaceChildren();
+    search.removeAttribute("aria-activedescendant");
+    options = [];
+    active = 0;
+    if (scope && !q) group(scope.title,[{p:scope}]);
+    const threads = directory.threads.filter(t => {
+      const p = t.project || scratch;
+      if (scope) return p.id === scope.id && matches(t.title);
+      return q ? matches(t.title + " " + p.title) : !t.quiet;
+    });
+    const newThreads = () => {
+      const last = directory.history.project;
+      const projects = directory.projects.filter(p => matches(p.title));
+      projects.sort((a,b) => Number(b.id === last) - Number(a.id === last));
+      if (matches(scratch.title)) projects.unshift(scratch);
+      group("New thread in",projects.map(p => ({p})));
+    };
+    if (q && !scope) newThreads();
+    const count = parseFloat(picker.style.maxHeight) < 370 ? 2 : 3;
+    group(scope ? "Threads in " + scope.title : q ? "Matching threads" : "Recent threads",
+      (q || scope ? threads : threads.slice(0,count)).map(t => ({p:t.project || scratch,t})));
+    if (!q && !scope) newThreads();
+    $("section p").hidden = !!options.length;
+    $("#dismiss").title = q ? "Clear search" : "Close (Esc)";
+    $("#dismiss").setAttribute("aria-label",q ? "Clear search" : "Close picker");
+    $("#pickerHint").textContent = directory.unavailable ? "Couldn’t refresh threads. Try Refresh projects." :
+      scope ? "← All destinations · Enter Choose" : "↑ ↓ Navigate · Enter Choose · → Browse project";
+    list.scrollTop = 0;
+    highlight(0,false);
+    scrollHint();
+  }
+
+  function scrollHint() {
+    list.classList.toggle("more", list.scrollHeight-list.scrollTop > list.clientHeight+1);
+  }
+
+  function browse(p) {
+    scope = p;
+    back.hidden = !p;
+    $("#glass").toggleAttribute("hidden",!!p);
+    search.placeholder = p ? "Search in " + p.title : "Search threads and projects";
+    search.value = "";
+    populate();
+    search.focus();
+  }
+
+  function open() {
+    if (!picker.hidden) return close();
+    picker.hidden = false;
+    button.setAttribute("aria-expanded","true");
+    browse(null);
+  }
+
+  function key(e) {
+    if (e.key === "Enter" && e.target !== search) return;
+    if (e.key === "ArrowRight" && options[active]?.canBrowse && search.selectionStart === search.value.length) {
+      e.preventDefault();
+      return browse(options[active].p);
+    }
+    if (scope && (e.key === "Escape" || (e.key === "ArrowLeft" && !search.value))) {
+      e.preventDefault();
+      return browse(null);
+    }
+    if (!["ArrowDown","ArrowUp","Enter","Escape","Tab"].includes(e.key)) return;
+    e.preventDefault();
+    if (e.key === "Enter") {
+      const option = options[active]?.row;
+      if (!option || e.repeat) return;
+      const row = option.getBoundingClientRect(), viewport = list.getBoundingClientRect();
+      if (row.bottom <= viewport.top || row.top >= viewport.bottom) highlight(active);
+      else option.click();
+    } else if (e.key.startsWith("Arrow")) highlight(active + (e.key==="ArrowDown" ? 1 : -1));
+    else close();
+  }
+
+  back.onclick = () => browse(null);
+  $("#dismiss").onclick = () => search.value ? browse(scope) : close();
+  button.onclick = open;
+  search.oninput = populate;
+  list.onscroll = scrollHint;
+  document.addEventListener("pointerdown",e => {
+    if (!picker.hidden && !picker.contains(e.target) && !button.contains(e.target) && !$("main").contains(e.target)) close();
+  });
+  return {open,close,key,update,refresh,selection:()=>({project:project.id,thread:thread?.id ?? null})};
+})();

@@ -1,11 +1,11 @@
 use crate::{
-    State,
+    State, destinations,
     menu::{Controls, SHORTCUT},
     notice::{self, Action, Notice},
     worker,
 };
 use std::{sync::atomic::Ordering::Relaxed, time::Duration};
-use t3_client::{Client, Launch, Submission, expired};
+use t3_client::{Client, Destination, Launch, Submission, Unconfirmed, expired};
 use tauri::{AppHandle, Manager};
 
 pub fn pairing(app: &AppHandle) {
@@ -33,9 +33,8 @@ pub fn refresh(app: &AppHandle, interactive: bool) {
         } else {
             let _ = controls.connect.set_enabled(false);
             let _ = controls.connect.set_text("Connecting…");
-            match Client::open(pair).and_then(|mut c| c.projects()) {
-                Ok(projects) => {
-                    *state.projects.lock().unwrap() = projects;
+            match Client::open(pair).and_then(|mut c| destinations::load(&app, &mut c)) {
+                Ok(()) => {
                     state.reconnect.store(false, Relaxed);
                     let _ = controls.connect.set_text("Refresh projects");
                     if interactive {
@@ -119,13 +118,17 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool) {
         });
         match result {
             Ok(launch) => {
-                *app.state::<State>().latest.lock().unwrap() = launch.link.clone();
-                let _ = app.state::<Controls>().open.set_enabled(true);
-                let target = request.project.as_ref().map_or("Scratch", |p| &p.title);
+                destinations::remember(&app, &request, &launch);
+                let title = match &request.destination {
+                    Destination::New(p) => {
+                        format!("Started in {}", p.as_ref().map_or("Scratch", |p| &p.title))
+                    }
+                    Destination::Reply(t) => format!("Sent to {}", t.title),
+                };
                 notice::show(
                     &app,
                     Notice::new(
-                        format!("Started in {target}"),
+                        title,
                         request.message,
                         "Open",
                         Action::Open(launch.link.clone()),
@@ -135,6 +138,21 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool) {
                 follow(&app, launch);
             }
             Err(err) => {
+                if err.is::<Unconfirmed>()
+                    && !expired(&err)
+                    && let Destination::Reply(t) = &request.destination
+                {
+                    notice::show(
+                        &app,
+                        Notice::new(
+                            "Couldn’t confirm delivery",
+                            "Check the thread before sending again to avoid a duplicate.",
+                            "Check thread",
+                            Action::Open(t.link.clone()),
+                        ),
+                    );
+                    return;
+                }
                 let auth =
                     expired(&err) || (reconnect && app.state::<State>().reconnect.load(Relaxed));
                 if auth {
@@ -159,7 +177,7 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool) {
                 };
                 notice::show(
                     &app,
-                    Notice::new(title, body, label, Action::Retry(request, auth)),
+                    Notice::new(title, body, label, Action::Retry(Box::new(request), auth)),
                 );
             }
         }

@@ -40,22 +40,39 @@ textarea { display:block; padding:0 6px; margin:2px 0; width:100%; min-height:32
 @media(max-height:600px){ textarea { max-height:92px } }
 textarea::placeholder,input::placeholder { color:#a6a6a6; opacity:1 }
 footer { display:flex; gap:10px; align-items:center; margin-top:7px }
-#project { max-width:55%; padding:0 10px; border:1px solid #383838; border-radius:22px; font-size:13px; background:#141414 }
-#project:hover,#project[aria-expanded=true] { background:#292929 }
-#project span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-#project svg { width:16px; height:16px }
+#project,#resume { min-width:0; max-width:55%; padding:0 10px; border:1px solid #383838; border-radius:22px; font-size:13px; background:#141414 }
+#project.reply { max-width:calc(100% - 46px) }
+#resume { color:#ddd; flex-shrink:2 }
+#route { font-size:12px; color:#bbb; padding:7px 6px 0; overflow-wrap:anywhere }
+#resume:hover,#project:hover,#project[aria-expanded=true] { background:#292929 }
+#project span,#resume span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#project svg,#resume svg { width:16px; height:16px }
 .chevron { color:#aaa }
 #hint { margin-left:auto; font-size:12px; white-space:nowrap }
-#send { padding:0; border-radius:50%; background:white; color:black }
+#send { margin-left:auto; padding:0; border-radius:50%; background:white; color:black }
 #send:hover { background:#ddd }
 #send:disabled { background:#363636; color:#adadad }
 #send svg { stroke-width:2.3 }
-section { position:absolute; left:0; border-radius:16px; width:min(340px,100%); padding:6px; display:flex; flex-direction:column }
-section input { outline:none; padding:10px; user-select:text; border-bottom:1px solid #333; margin-bottom:5px }
-#projects { overflow-y:auto; scrollbar-width:thin }
-#projects.more { mask-image:linear-gradient(black calc(100% - 25px),transparent); scroll-padding-bottom:25px }
-[role=option] { display:flex; align-items:center; border-radius:10px; padding:9px 12px; cursor:pointer; overflow-wrap:anywhere; gap:8px }
+section { position:absolute; left:0; border-radius:16px; width:min(446px,100%); padding:6px; display:flex; flex-direction:column }
+.search { flex:none; display:flex; align-items:center; gap:9px; padding:1px 2px 5px 10px; border-bottom:1px solid #333; color:#bbb }
+.search:focus-within { color:white; border-color:#777 }
+.search button { padding:0; min-height:32px; min-width:32px; border-radius:50% }
+.search input { flex:1; min-width:0; outline:none; padding:7px 0; color:white; user-select:text }
+.search input::-webkit-search-cancel-button { display:none }
+.group,#pickerHint { font-size:12px; color:#b5b5b5; padding:10px 11px 5px; overflow-wrap:anywhere }
+#pickerHint { border-top:1px solid #333; margin-top:4px; padding:7px 9px 2px }
+@media(max-height:650px){ #pickerHint {display:none} }
+#projects { min-height:0; overflow-y:auto; scrollbar-width:thin }
+#projects.more { mask-image:linear-gradient(black calc(100% - 14px),transparent); scroll-padding-bottom:14px }
+[role=option] { display:flex; align-items:center; border-radius:10px; padding:6px 10px; min-height:40px; cursor:pointer; gap:9px; font-weight:500 }
 [role=option].active { color:#000; background:white }
-[role=option] svg { margin-left:auto }
+[role=option] .name { flex:1; overflow-wrap:anywhere }
+[role=option] :is(.name,.meta) { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+[role=option] .meta { font-size:12px; color:#bbb; font-weight:400; max-width:42%; overflow-wrap:anywhere; text-align:right }
+[role=option].active .meta { color:#444 }
+.browse { display:flex; justify-content:center; align-items:center; align-self:stretch; flex:none; width:37px; margin:-4px -8px -4px 0; border-left:1px solid #8884; border-radius:0 9px 9px 0 }
+.browse:hover { background:#8885 }
+.browse svg { transform:rotate(-90deg); color:inherit; width:16px }
+#project[aria-expanded=true] .chevron { transform:rotate(180deg) }
 p,[role=alert] { padding:6px 10px; color:#ddd }
-@media(max-width:490px) { #hint { font-size:0 } nav {gap:1px} nav button {padding:0 6px} }
+@media(max-width:490px) { #hint { display:none } #project {flex-shrink:0} nav {gap:1px} nav button {padding:0 6px} }

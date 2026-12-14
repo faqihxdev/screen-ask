@@ -1,4 +1,6 @@
+mod directory;
 mod pairing;
+pub use directory::{Directory, Thread};
 mod rpc;
 mod store;
 
@@ -16,8 +18,31 @@ pub struct Project {
     pub title: String,
 }
 
+pub enum Destination {
+    New(Option<Project>),
+    Reply(Thread),
+}
+
+impl Destination {
+    pub fn project(&self) -> Option<&Project> {
+        match self {
+            Self::New(project) => project.as_ref(),
+            Self::Reply(thread) => thread.project.as_ref(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Unconfirmed;
+
+impl std::fmt::Display for Unconfirmed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Unconfirmed thread reply")
+    }
+}
+
 pub struct Submission {
-    pub project: Option<Project>,
+    pub destination: Destination,
     pub message: String,
     pub png: Vec<u8>,
     pub request_id: Uuid,
@@ -56,72 +81,65 @@ fn deep_link(raw: &str) -> Option<String> {
 }
 
 impl Submission {
+    pub fn title(&self) -> String {
+        match &self.destination {
+            Destination::Reply(t) => t.title.clone(),
+            Destination::New(_) => self
+                .message
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .chars()
+                .take(72)
+                .collect(),
+        }
+    }
+
     fn arguments(&self, attachment: &str) -> Value {
-        let title: String = self
-            .message
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .trim()
-            .chars()
-            .take(72)
-            .collect();
-        let mut args = json!({"message":self.message,"title":title,"clientRequestId":self.request_id.simple().to_string(),
-        "attachments":[{"id":attachment,"name":"selection.png","type":"image","mimeType":"image/png","sizeBytes":self.png.len()}]});
-        if let Some(p) = &self.project {
-            args["projectId"] = p.id.clone().into();
-        } else {
-            args["scratch"] = true.into();
+        let mut args = json!({"message":self.message,
+            "attachments":[{"id":attachment,"name":"selection.png","type":"image","mimeType":"image/png","sizeBytes":self.png.len()}]});
+        match &self.destination {
+            Destination::Reply(thread) => args["threadId"] = thread.id.clone().into(),
+            Destination::New(project) => {
+                args["title"] = self.title().into();
+                args["clientRequestId"] = self.request_id.simple().to_string().into();
+                if let Some(p) = project {
+                    args["projectId"] = p.id.clone().into();
+                } else {
+                    args["scratch"] = true.into();
+                }
+            }
         }
         args
     }
 }
 
 impl Client {
-    pub fn projects(&mut self) -> Result<Vec<Project>> {
-        let mut projects = vec![];
-        let mut cursor = 0;
-        loop {
-            let page = self.tool("t3_project_list", json!({"cursor":cursor,"limit":100}))?;
-            for p in page["projects"].as_array().context("Invalid projects")? {
-                if p["archivedAt"].is_string()
-                    || p["deletedAt"].is_string()
-                    || p["title"] == "Scratch"
-                {
-                    continue;
-                }
-                projects.push(Project {
-                    id: field(p, "id")?.into(),
-                    title: field(p, "title")?.into(),
-                });
-            }
-            if page["nextCursor"].is_null() {
-                break;
-            }
-            let next = page["nextCursor"]
-                .as_u64()
-                .context("Invalid project cursor.")?;
-            ensure!(next > cursor, "Invalid project cursor.");
-            cursor = next;
-        }
-        Ok(projects)
-    }
-
     pub fn launch(&mut self, request: &Submission) -> Result<Launch> {
         let reply=self.tool("t3_attachment_prepare_upload",json!({"upload":{"name":"selection.png","type":"image","mimeType":"image/png","sizeBytes":request.png.len()}}))?;
         let id = field(&reply, "attachmentId")?;
         let sent = self
             .upload(field(&reply, "relativeUrl")?, &request.png)
-            .and_then(|_| self.tool("t3_thread_launch", request.arguments(id)));
+            .and_then(|_| {
+                let args = request.arguments(id);
+                match &request.destination {
+                    Destination::New(_) => {
+                        let result = self.tool("t3_thread_launch", args)?;
+                        launch_result(&result, None)
+                    }
+                    Destination::Reply(t) => {
+                        // Attachment replies have no idempotency key. A lost response may mean delivery succeeded.
+                        self.tool("t3_thread_send_attachments", args)
+                            .and_then(|result| launch_result(&result, Some(t)))
+                            .context(Unconfirmed)
+                    }
+                }
+            });
         if sent.is_err() {
             let _ = self.tool("t3_attachment_discard", json!({"attachmentId":id}));
         }
-        let result = sent?;
-        Ok(Launch {
-            thread_id: field(&result, "threadId")?.into(),
-            run_id: field(&result, "runId")?.into(),
-            link: result["link"].as_str().and_then(deep_link),
-        })
+        sent
     }
 
     pub fn read(&mut self, launch: &Launch) -> Result<Update> {
@@ -131,6 +149,21 @@ impl Client {
         )?;
         update(&data, &launch.run_id)
     }
+}
+
+fn launch_result(result: &Value, target: Option<&Thread>) -> Result<Launch> {
+    let id = field(result, "threadId")?;
+    if let Some(t) = target {
+        ensure!(t.id == id, "Unexpected thread");
+    }
+    Ok(Launch {
+        thread_id: id.into(),
+        run_id: field(result, "runId")?.into(),
+        link: result["link"]
+            .as_str()
+            .and_then(deep_link)
+            .or_else(|| target?.link.clone()),
+    })
 }
 
 fn update(data: &Value, run_id: &str) -> Result<Update> {
@@ -162,7 +195,7 @@ mod tests {
     #[test]
     fn uses_project_defaults_and_stable_retry() {
         let mut req = Submission {
-            project: None,
+            destination: Destination::New(None),
             message: format!("{}\nsecond", "🌎".repeat(75)),
             png: vec![1, 2],
             request_id: Uuid::new_v4(),
@@ -170,10 +203,10 @@ mod tests {
         let first = req.arguments("a");
         assert_eq!(first["scratch"], true);
         assert_eq!(first["title"].as_str().unwrap().chars().count(), 72);
-        req.project = Some(Project {
+        req.destination = Destination::New(Some(Project {
             id: "p".into(),
             title: "Example".into(),
-        });
+        }));
         let second = req.arguments("b");
         assert_eq!(second["projectId"], "p");
         for field in ["scratch", "runtimeMode", "interactionMode"] {
@@ -181,6 +214,38 @@ mod tests {
         }
         assert_eq!(first["clientRequestId"], second["clientRequestId"]);
     }
+    #[test]
+    fn reply_attaches_to_exact_thread_and_retains_its_link() {
+        let thread = Thread {
+            id: "t".into(),
+            title: "Test".into(),
+            project: None,
+            link: Some("link".into()),
+            updated: String::new(),
+            status: String::new(),
+            quiet: false,
+        };
+        let result = json!({"threadId":"t","runId":"r"});
+        assert_eq!(
+            launch_result(&result, Some(&thread))
+                .unwrap()
+                .link
+                .as_deref(),
+            Some("link")
+        );
+        assert!(launch_result(&json!({"threadId":"other","runId":"r"}), Some(&thread)).is_err());
+        let req = Submission {
+            destination: Destination::Reply(thread),
+            message: "Follow up".into(),
+            png: vec![1, 2],
+            request_id: Uuid::new_v4(),
+        };
+        assert_eq!(
+            req.arguments("a"),
+            json!({"threadId":"t","message":"Follow up","attachments":[{"id":"a","name":"selection.png","type":"image","mimeType":"image/png","sizeBytes":2}]})
+        );
+    }
+
     #[test]
     fn restricts_links() {
         let env = Uuid::new_v4();

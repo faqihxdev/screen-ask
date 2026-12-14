@@ -12,6 +12,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 xcap = "0.10"
 serde.workspace = true
+serde_json.workspace = true
 anyhow.workspace = true
 uuid.workspace = true
 

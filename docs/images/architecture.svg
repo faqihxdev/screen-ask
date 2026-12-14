@@ -28,7 +28,7 @@
     <text class="label" x="343" y="236">selection</text>
     <text class="label" x="343" y="401">Run status</text>
     <text class="label" x="736" y="150">Prompt, PNG,</text>
-    <text class="label" x="736" y="169">and project</text>
+    <text class="label" x="736" y="169">destination</text>
     <text class="label" x="736" y="208">Reply</text>
     <text x="555" y="316">Crop and ink</text>
     <text x="940" y="265">Local MCP</text>
@@ -58,8 +58,8 @@
   <text x="432" y="398">Render the selected PNG</text>
   <rect class="node" x="804" y="104" width="244" height="125" rx="12"/>
   <text class="name" x="825" y="142">t3-client</text>
-  <text x="825" y="173">Pair and list projects</text>
-  <text x="825" y="199">Launch and follow threads</text>
+  <text x="825" y="173">List projects and threads</text>
+  <text x="825" y="199">Start or continue threads</text>
   <rect class="node" x="804" y="311" width="244" height="111" rx="12"/>
   <text class="name" x="825" y="349">T3 Code</text>
   <text x="825" y="377">Local desktop app</text>

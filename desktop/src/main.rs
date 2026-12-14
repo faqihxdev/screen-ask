@@ -2,6 +2,7 @@
 
 mod capture;
 mod delivery;
+mod destinations;
 mod menu;
 mod notice;
 
@@ -9,7 +10,6 @@ use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering},
 };
-use t3_client::Project;
 use tauri::{AppHandle, Manager, RunEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -19,8 +19,7 @@ struct State {
     refreshing: AtomicBool,
     reconnect: AtomicBool,
     frame: Mutex<Option<capture_core::Frame>>,
-    projects: Mutex<Vec<Project>>,
-    latest: Mutex<Option<String>>,
+    destinations: Mutex<destinations::Destinations>,
     notices: Mutex<notice::Queue>,
 }
 
@@ -33,6 +32,7 @@ fn main() {
             capture::reveal,
             capture::cancel,
             capture::submit,
+            destinations::destinations,
             notice::content,
             notice::resolve
         ]);
@@ -86,6 +86,12 @@ fn main() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let handle = app.handle();
+            handle
+                .state::<State>()
+                .destinations
+                .lock()
+                .unwrap()
+                .restore(handle);
             let shortcut = if cfg!(windows) {
                 "Super+Shift+D"
             } else {

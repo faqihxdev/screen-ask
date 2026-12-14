@@ -1,11 +1,27 @@
 use anyhow::{Result, ensure};
 use capture_core::{Frame, Selection};
-use t3_client::{Client, Submission};
+use t3_client::{Client, Destination, Submission};
 use uuid::Uuid;
 
 fn main() -> Result<()> {
     let mut client = Client::open(false)?;
-    println!("{} projects plus Scratch", client.projects()?.len());
+    let directory = client.directory()?;
+    ensure!(!directory.unavailable, "Thread list unavailable");
+    println!(
+        "{} projects plus Scratch, {} threads ({} in Scratch, {} with links)",
+        directory.projects.len(),
+        directory.threads.len(),
+        directory
+            .threads
+            .iter()
+            .filter(|t| t.project.is_none())
+            .count(),
+        directory
+            .threads
+            .iter()
+            .filter(|t| t.link.is_some())
+            .count()
+    );
     if std::env::args().nth(1).as_deref() != Some("--live") {
         return Ok(());
     }
@@ -43,7 +59,7 @@ fn main() -> Result<()> {
         strokes: vec![],
         scale: 1.,
     })?;
-    let launch=client.launch(&Submission{project:None,message:"Read the four digits in the generated test image. Reply with just those digits. Do not use tools or change anything.".into(),png,request_id:Uuid::new_v4()})?;
+    let launch=client.launch(&Submission{destination:Destination::New(None),message:"Read the four digits in the generated test image. Reply with just those digits. Do not use tools or change anything.".into(),png,request_id:Uuid::new_v4()})?;
     println!(
         "Thread {} run {} link {:?}",
         launch.thread_id, launch.run_id, launch.link

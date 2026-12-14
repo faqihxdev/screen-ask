@@ -2,7 +2,7 @@ use crate::{State, delivery, notice, worker};
 use anyhow::{Context, Result};
 use capture_core::{Frame, Selection};
 use std::sync::atomic::Ordering;
-use t3_client::{Client, Project, Submission};
+use t3_client::{Client, Submission};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 pub fn start(app: &AppHandle) {
@@ -165,15 +165,19 @@ pub fn active_monitor(app: &AppHandle) -> Result<tauri::Monitor> {
 }
 
 #[tauri::command]
-pub fn metadata(app: AppHandle, window: WebviewWindow) -> Result<(u32, u32, Vec<Project>), String> {
+pub fn metadata(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<(u32, u32, crate::destinations::Destinations, bool), String> {
     if window.label() != "capture" {
         return Err("Invalid window".into());
     }
     let state = app.state::<State>();
     let frame = state.frame.lock().unwrap();
     let frame = frame.as_ref().ok_or("No capture")?;
-    let projects = state.projects.lock().unwrap().clone();
-    Ok((frame.width, frame.height, projects))
+    let destinations = state.destinations.lock().unwrap().clone();
+    let refresh = !crate::smoke_test() && destinations.stale();
+    Ok((frame.width, frame.height, destinations, refresh))
 }
 
 #[tauri::command]
@@ -249,23 +253,17 @@ pub async fn submit(
     selection: Selection,
     message: String,
     project: Option<String>,
+    thread: Option<String>,
 ) -> Result<(), String> {
     if window.label() != "capture" || message.trim().is_empty() {
         return Err("Type a question to send.".into());
     }
     let state = app.state::<State>();
-    let project = project
-        .map(|id| {
-            state
-                .projects
-                .lock()
-                .unwrap()
-                .iter()
-                .find(|p| p.id == id)
-                .cloned()
-                .ok_or("Refresh projects and try again.")
-        })
-        .transpose()?;
+    let destination = state
+        .destinations
+        .lock()
+        .unwrap()
+        .resolve(project, thread)?;
     let frame = state
         .frame
         .lock()
@@ -277,7 +275,7 @@ pub async fn submit(
         Ok(png) => delivery::send(
             &app,
             Submission {
-                project,
+                destination,
                 message,
                 request_id: uuid::Uuid::new_v4(),
                 png,
