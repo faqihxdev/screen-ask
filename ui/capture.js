@@ -6,7 +6,8 @@ const resetPromptScrollbar = overlayScrollbar(promptBox);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
 const px = value => value + "px";
 let width, height;
-let rect, gesture, pen = false, strokes = [], sending = false;
+let rect, gesture, tool = null, sending = false;
+const edits = [];
 let ready = false, restoreTimer, press;
 let lastArea = null, inkEditedLast = false;
 let frameWidth, frameHeight;
@@ -42,11 +43,12 @@ function layout() {
   if (!rect) return;
   const {x,y,w,h} = rect;
   Object.assign(box.style, { left:px(x), top:px(y), width:px(w), height:px(h) });
+  for (const edit of edits) if (edit.mask) positionMask(edit);
   box.classList.toggle("full", whole());
   box.classList.toggle("tiny", w < 40 || h < 40);
   const [, , rw,rh] = bounds();
   $("#size").value = rw + " × " + rh;
-  $("#size").hidden = !gesture || pen || w < 120 || h < 48;
+  $("#size").hidden = !gesture || !!tool || w < 120 || h < 48;
   if (form.hidden) return;
   const fw = form.offsetWidth, fh = form.offsetHeight;
   let left = clamp(x + (w-fw)/2, 12, innerWidth-fw-12);
@@ -90,31 +92,62 @@ function visibleStroke(line) {
     return true;
   });
 }
+// Store masks in display pixels so moving the crop never moves a redaction.
+function clippedMask([left,top,right,bottom]) {
+  const [x,y,w,h] = bounds();
+  const l = Math.max(0,left-x), t = Math.max(0,top-y);
+  const r = Math.min(w,right-x), b = Math.min(h,bottom-y);
+  return l < r && t < b ? [l,t,r,b] : null;
+}
+function positionMask({mask,element}) {
+  const [left,top,right,bottom] = mask;
+  Object.assign(element.style,{
+    left:px(left/sx()-rect.x), top:px(top/sy()-rect.y),
+    width:px((right-left)/sx()), height:px((bottom-top)/sy())
+  });
+}
+function drawMask(e) {
+  const {x,y} = gesture;
+  const [ox,oy,w,h] = bounds();
+  const left = clamp(Math.floor(Math.min(x,e.clientX)*sx()),ox,ox+w-1);
+  const top = clamp(Math.floor(Math.min(y,e.clientY)*sy()),oy,oy+h-1);
+  const right = clamp(Math.ceil(Math.max(x,e.clientX)*sx()),left+1,ox+w);
+  const bottom = clamp(Math.ceil(Math.max(y,e.clientY)*sy()),top+1,oy+h);
+  const edit = edits.at(-1);
+  edit.mask = [left,top,right,bottom];
+  positionMask(edit);
+}
+function visibleEdit(edit) {
+  return edit.line ? visibleStroke(edit.line) : !!clippedMask(edit.mask);
+}
 function tools() {
-  $("#pen").disabled = !rect;
-  $("#undo").disabled = !rect || !strokes.some(visibleStroke);
-  for (const [id, state] of [["area",!whole()],["full",whole()],["pen",pen]]) {
+  $("#pen").disabled = $("#redact").disabled = !rect;
+  $("#undo").disabled = !rect || !edits.some(visibleEdit);
+  for (const [id, state] of [["area",!whole()],["full",whole()],["pen",tool==="pen"],["redact",tool==="redact"]]) {
     $("#"+id).setAttribute("aria-pressed", Boolean(state));
   }
-  box.classList.toggle("drawing",pen);
+  box.classList.toggle("drawing",!!tool);
   $("#help").hidden = !!rect;
   box.hidden = form.hidden = !rect;
 }
 function anchorInk(from, to) {
   const dx = ((from?.x || 0) - (to?.x || 0)) * sx();
   const dy = ((from?.y || 0) - (to?.y || 0)) * sy();
-  for (const line of strokes) for (const p of line) {
-    p[0] += dx;
-    p[1] += dy;
+  for (const {line} of edits) {
+    if (!line) continue;
+    for (const p of line) {
+      p[0] += dx;
+      p[1] += dy;
+    }
   }
 }
 function select(next) {
   if (!ready) return;
   anchorInk(rect, next);
   rect = next;
-  pen = false;
+  tool = null;
   marks.width = 0;
-  if (rect && strokes.length) redraw();
+  if (rect && edits.length) redraw();
   tools();
   layout();
   (rect ? promptBox : surface).focus();
@@ -133,28 +166,32 @@ function paint(points) {
   }
 }
 function redraw() {
+  if (!edits.some(edit => edit.line)) {
+    marks.width = 0;
+    return;
+  }
   const [, ,w,h] = bounds();
   marks.width = w;
   marks.height = h;
-  strokes.forEach(paint);
+  for (const {line} of edits) if (line) paint(line);
 }
 function undo() {
-  const index = strokes.findLastIndex(visibleStroke);
+  const index = edits.findLastIndex(visibleEdit);
   if (index < 0) return;
-  strokes.splice(index,1);
+  edits.splice(index,1)[0].element?.remove();
   redraw();
   tools();
   promptBox.focus();
 }
-function leavePen() {
-  pen = false;
+function leaveTool() {
+  tool = null;
   tools();
   layout();
   (rect ? promptBox : surface).focus();
 }
-$("#area").onclick = () => whole() ? select(lastArea) : leavePen();
+$("#area").onclick = () => whole() ? select(lastArea) : leaveTool();
 $("#full").onclick = () => {
-  if (whole()) return leavePen();
+  if (whole()) return leaveTool();
   lastArea = rect;
   select({x:0,y:0,w:frameWidth,h:frameHeight});
 };
@@ -176,9 +213,9 @@ document.addEventListener("click", e => {
     if (rect) promptBox.focus();
   }
 }, true);
-$("#pen").onclick = () => {
-  if (pen) return leavePen();
-  pen = true;
+for (const id of ["pen","redact"]) $("#"+id).onclick = () => {
+  if (tool === id) return leaveTool();
+  tool = id;
   tools();
   promptBox.focus();
 };
@@ -193,20 +230,26 @@ surface.onpointerdown = e => {
   $("#restore").hidden = true;
   if (!picker.hidden) { routes.close(); return; }
   const inside = box.contains(e.target);
-  if (pen && !inside) return;
-  if (!pen && whole()) return;
+  if (tool && !inside) return;
+  if (!tool && whole()) return;
   surface.setPointerCapture(e.pointerId);
   const edge = e.target.dataset.edge;
-  const mode = pen ? "pen" : edge ? "resize" : inside ? "move" : "new";
+  const mode = tool || (edge ? "resize" : inside ? "move" : "new");
   gesture = {mode, x:e.clientX, y:e.clientY, old:rect, id:e.pointerId};
   if (edge) {
     gesture.x = rect.x + (edge.endsWith("w") ? rect.w : 0);
     gesture.y = rect.y + (edge.startsWith("n") ? rect.h : 0);
   }
-  if (pen) {
-    if (!strokes.length) redraw();
-    strokes.push([point(e)]);
-    paint(strokes.at(-1));
+  if (mode === "redact") {
+    const element = document.createElement("div");
+    element.className = "mask";
+    $(".ink").append(element);
+    edits.push({element});
+    drawMask(e);
+  } else if (mode === "pen") {
+    edits.push({line:[point(e)]});
+    if (edits.length === 1 || !marks.width) redraw();
+    else paint(edits.at(-1).line);
   } else {
     if (mode === "new") {
       rect = null;
@@ -220,8 +263,9 @@ surface.onpointermove = e => {
   if (!gesture || e.pointerId !== gesture.id) return;
   const {x,y,old,mode} = gesture;
   const a = clamp(e.clientX,0,frameWidth), b = clamp(e.clientY,0,frameHeight);
+  if (mode === "redact") return drawMask(e);
   if (mode === "pen") {
-    const line = strokes.at(-1);
+    const line = edits.at(-1).line;
     const p = point(e);
     if (Math.hypot(p[0]-line.at(-1)[0], p[1]-line.at(-1)[1]) < 1) return;
     line.push(p);
@@ -232,12 +276,12 @@ surface.onpointermove = e => {
     rect = {x:Math.min(x,a),y:Math.min(y,b),w:Math.abs(x-a),h:Math.abs(y-b)};
     box.hidden = false;
   }
-  if ((mode === "move" || mode === "resize") && strokes.length) {
+  if ((mode === "move" || mode === "resize") && edits.length) {
     marks.style.width = px(old.w);
     marks.style.height = px(old.h);
     marks.style.transform = "translate(" + px(old.x-rect.x) + "," + px(old.y-rect.y) + ")";
   }
-  if (!pen) layout();
+  if (!tool) layout();
 };
 function resetPreview() {
   marks.style.width = marks.style.height = "";
@@ -247,29 +291,37 @@ function abortGesture() {
   resetPreview();
   const {mode,old,id} = gesture;
   gesture = null;
-  if (mode === "pen") strokes.pop();
+  if (mode === "pen" || mode === "redact") edits.pop().element?.remove();
   rect = old;
   if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
   if (rect) redraw();
   layout();
-  leavePen();
+  leaveTool();
 }
 surface.onpointercancel = () => { if (gesture) abortGesture(); };
+surface.onpointerup = e => {
+  if (gesture?.mode === "redact" && e.pointerId === gesture.id) drawMask(e);
+};
 surface.onlostpointercapture = e => {
   if (!gesture || gesture.id !== e.pointerId) return;
   resetPreview();
   const {mode,old} = gesture;
   gesture = null;
   if (!rect || rect.w < 4 || rect.h < 4) rect = old;
-  if (mode === "pen") inkEditedLast = true;
-  if (mode !== "pen") anchorInk(old,rect);
-  if (rect && strokes.length) redraw();
+  if (mode === "pen" || mode === "redact") inkEditedLast = true;
+  else anchorInk(old,rect);
+  if (rect && edits.length && mode !== "redact") redraw();
   tools();
   layout();
   if (rect && !document.body.classList.contains("clear")) promptBox.focus();
 };
 document.onkeydown = e => {
   if (e.isComposing || e.keyCode === 229) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="r") {
+    e.preventDefault();
+    if (ready && rect && !e.repeat && !gesture && !sending && !document.body.classList.contains("clear")) routes.resumeLast();
+    return;
+  }
   if (!ready) {
     if (e.key === "Escape") $("#close").click();
     return;
@@ -289,7 +341,7 @@ document.onkeydown = e => {
   if (e.key === "Escape") {
     if (e.repeat) return;
     if (gesture) return abortGesture();
-    return pen ? leavePen() : $("#close").click();
+    return tool ? leaveTool() : $("#close").click();
   }
   if (gesture) return;
   if (e.key === "Tab" && !document.body.classList.contains("clear")) {
@@ -300,7 +352,9 @@ document.onkeydown = e => {
       (e.shiftKey ? last : first).focus();
     }
   }
-  if (!rect && e.code === "Space" && !e.target.closest("button")) {
+  if (!rect && !$("#repeat").hidden && e.key.toLowerCase()==="r" && !e.altKey && !document.body.classList.contains("clear")) {
+    e.preventDefault(); $("#repeat").click();
+  } else if (!rect && e.code === "Space" && !e.target.closest("button")) {
     e.preventDefault(); $("#full").click();
   } else if (e.target === promptBox && e.key === "Enter" && !e.shiftKey) {
     e.preventDefault(); if (!e.repeat) $("#send").click();
@@ -324,7 +378,9 @@ form.onsubmit = async e => {
   $("[role=alert]").hidden = true;
   sending = $("#send").disabled = true;
   try {
-    await invoke("submit", {selection:{rect:bounds(),strokes:strokes.filter(visibleStroke),scale:sx()},message,...routes.selection()});
+    const strokes = edits.filter(edit => edit.line && visibleStroke(edit.line)).map(edit => edit.line);
+    const redactions = edits.filter(edit => edit.mask).map(edit => clippedMask(edit.mask)).filter(Boolean);
+    await invoke("submit", {selection:{rect:bounds(),strokes,redactions,scale:sx()},message,...routes.selection()});
   } catch (error) {
     sending = $("#send").disabled = false;
     const alert = $("[role=alert]");
@@ -336,9 +392,9 @@ form.onsubmit = async e => {
   }
 };
 async function initialize() {
-  let data, refresh;
-  [width,height,data,refresh] = await invoke("metadata");
-  routes.update(data);
+  let destinations,refresh,previous;
+  ({width,height,destinations,refresh,previous} = await invoke("metadata"));
+  routes.update(destinations);
   const canvas = $("#screen");
   canvas.width = width;
   canvas.height = height;
@@ -348,13 +404,18 @@ async function initialize() {
   const native = Math.abs(nativeWidth-innerWidth) <= 1 && Math.abs(nativeHeight-innerHeight) <= 1;
   frameWidth = native ? nativeWidth : innerWidth;
   frameHeight = native ? nativeHeight : innerHeight;
+  if (previous) {
+    const [x,y,w,h] = previous;
+    $("#repeat").hidden = false;
+    $("#repeat").onclick = () => select({x:x/sx(),y:y/sy(),w:w/sx(),h:h/sy()});
+  }
   canvas.style.width = px(frameWidth);
   canvas.style.height = px(frameHeight);
   canvas.getContext("2d",{alpha:false}).putImageData(new ImageData(bytes,width,height),0,0);
   ready = true;
   const screenBounds = canvas.getBoundingClientRect();
   await invoke("reveal", {loaded:true,viewport:[screenBounds.x,screenBounds.y,screenBounds.width,screenBounds.height,devicePixelRatio]});
-  if (refresh) routes.refresh(data);
+  if (refresh) routes.refresh(destinations);
 }
 initialize().catch(async () => {
   ready = false;

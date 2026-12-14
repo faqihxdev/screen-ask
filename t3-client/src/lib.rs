@@ -147,7 +147,43 @@ impl Client {
             "t3_thread_read",
             json!({"threadId":launch.thread_id,"limit":8,"maxCharsPerItem":600}),
         )?;
-        update(&data, &launch.run_id)
+        let mut result = update(&data, &launch.run_id)?;
+        if matches!(result.status.as_str(), "completed" | "waiting" | "failed")
+            && let Some(item) = latest_answer(&data, &launch.run_id)
+            && item["textTruncated"] == true
+        {
+            result.answer = Some(self.full_reply(launch, field(item, "itemId")?)?);
+        }
+        Ok(result)
+    }
+
+    fn full_reply(&mut self, launch: &Launch, id: &str) -> Result<String> {
+        let mut text = String::new();
+        let mut offset = 0;
+        loop {
+            let page = self.tool("t3_thread_read",json!({
+                "threadId":launch.thread_id,"itemId":id,"textOffset":offset,"maxCharsPerItem":20000
+            }))?;
+            let item = &page["items"][0];
+            ensure!(
+                item["itemId"] == id
+                    && item["runId"] == launch.run_id
+                    && item["type"] == "assistant_message",
+                "Reply changed"
+            );
+            text.push_str(field(item, "text")?);
+            if item["textTruncated"] != true {
+                return Ok(text);
+            }
+            let next = item["nextTextOffset"]
+                .as_u64()
+                .context("Incomplete reply")?;
+            ensure!(
+                next > offset && text.len() < 4 * 1024 * 1024,
+                "Invalid reply size"
+            );
+            offset = next;
+        }
     }
 }
 
@@ -166,6 +202,16 @@ fn launch_result(result: &Value, target: Option<&Thread>) -> Result<Launch> {
     })
 }
 
+fn latest_answer<'a>(data: &'a Value, run_id: &str) -> Option<&'a Value> {
+    data["items"]
+        .as_array()?
+        .iter()
+        .filter(|i| {
+            i["type"] == "assistant_message" && i["runId"] == run_id && i["text"].is_string()
+        })
+        .max_by_key(|i| i["position"].as_u64())
+}
+
 fn update(data: &Value, run_id: &str) -> Result<Update> {
     let run = data["recentRuns"]
         .as_array()
@@ -173,14 +219,7 @@ fn update(data: &Value, run_id: &str) -> Result<Update> {
         .iter()
         .find(|r| r["runId"] == run_id)
         .context("Run unavailable")?;
-    let answer = data["items"]
-        .as_array()
-        .context("Missing messages")?
-        .iter()
-        .filter(|i| {
-            i["type"] == "assistant_message" && i["runId"] == run_id && i["text"].is_string()
-        })
-        .max_by_key(|i| i["position"].as_u64())
+    let answer = latest_answer(data, run_id)
         .and_then(|i| i["text"].as_str())
         .map(String::from);
     Ok(Update {

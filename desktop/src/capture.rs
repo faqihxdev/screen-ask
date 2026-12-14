@@ -5,6 +5,33 @@ use std::sync::atomic::Ordering;
 use t3_client::{Client, Submission};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
+#[derive(PartialEq)]
+struct Display {
+    name: Option<String>,
+    origin: (i32, i32),
+    pixels: (u32, u32),
+    scale: f64,
+}
+
+pub struct Frozen {
+    image: Frame,
+    display: Display,
+}
+
+pub struct Area {
+    display: Display,
+    rect: [u32; 4],
+}
+
+#[derive(serde::Serialize)]
+pub struct Metadata {
+    width: u32,
+    height: u32,
+    destinations: crate::destinations::Destinations,
+    refresh: bool,
+    previous: Option<[u32; 4]>,
+}
+
 pub fn start(app: &AppHandle) {
     if app.state::<State>().active.swap(true, Ordering::AcqRel) {
         if let Some(window) = app.get_webview_window("capture") {
@@ -94,7 +121,16 @@ fn begin(app: &AppHandle) -> Result<()> {
 }
 
 pub fn open_overlay(app: &AppHandle, monitor: tauri::Monitor, frame: Frame) -> Result<()> {
-    *app.state::<State>().frame.lock().unwrap() = Some(frame);
+    let display = Display {
+        name: monitor.name().cloned(),
+        origin: (monitor.position().x, monitor.position().y),
+        pixels: (frame.width, frame.height),
+        scale: monitor.scale_factor(),
+    };
+    *app.state::<State>().frame.lock().unwrap() = Some(Frozen {
+        image: frame,
+        display,
+    });
     let window = WebviewWindowBuilder::new(app, "capture", WebviewUrl::App("index.html".into()))
         .title("ScreenAsk")
         .visible(false)
@@ -165,10 +201,7 @@ pub fn active_monitor(app: &AppHandle) -> Result<tauri::Monitor> {
 }
 
 #[tauri::command]
-pub fn metadata(
-    app: AppHandle,
-    window: WebviewWindow,
-) -> Result<(u32, u32, crate::destinations::Destinations, bool), String> {
+pub fn metadata(app: AppHandle, window: WebviewWindow) -> Result<Metadata, String> {
     if window.label() != "capture" {
         return Err("Invalid window".into());
     }
@@ -177,7 +210,20 @@ pub fn metadata(
     let frame = frame.as_ref().ok_or("No capture")?;
     let destinations = state.destinations.lock().unwrap().clone();
     let refresh = !crate::smoke_test() && destinations.stale();
-    Ok((frame.width, frame.height, destinations, refresh))
+    let previous = state
+        .last_area
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|a| a.display == frame.display)
+        .map(|a| a.rect);
+    Ok(Metadata {
+        width: frame.image.width,
+        height: frame.image.height,
+        destinations,
+        refresh,
+        previous,
+    })
 }
 
 #[tauri::command]
@@ -188,7 +234,7 @@ pub fn pixels(app: AppHandle, window: WebviewWindow) -> Result<tauri::ipc::Respo
     let state = app.state::<State>();
     let frame = state.frame.lock().unwrap();
     Ok(tauri::ipc::Response::new(
-        frame.as_ref().ok_or("No capture")?.rgba.clone(),
+        frame.as_ref().ok_or("No capture")?.image.rgba.clone(),
     ))
 }
 
@@ -219,10 +265,14 @@ pub async fn reveal(
             }
             notice::show(
                 &app,
-                notice::Notice::plain("Test", "Synthetic notification"),
+                notice::Notice::reply("Test".into(), "Synthetic notification. ".repeat(40), None),
             );
             notice::show(&app, notice::Notice::plain("Second", "Queued reply"));
         } else if notice::content(app.clone(), window.clone())?.0 == "Test" {
+            if !notice::check_resize(&window).await {
+                app.exit(5);
+                return Ok(());
+            }
             notice::resolve(app, window, false).await;
         } else {
             app.exit(0);
@@ -270,8 +320,12 @@ pub async fn submit(
         .unwrap()
         .take()
         .ok_or("Capture closed.")?;
+    *state.last_area.lock().unwrap() = Some(Area {
+        display: frame.display,
+        rect: selection.rect,
+    });
     let _ = window.destroy();
-    worker(&app, move |app| match frame.encode(selection) {
+    worker(&app, move |app| match frame.image.encode(selection) {
         Ok(png) => delivery::send(
             &app,
             Submission {

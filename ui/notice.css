@@ -1,8 +1,21 @@
-article { position:fixed; inset:auto 12px 12px; border-radius:21px; padding:9px 14px 13px 18px; display:flex; flex-direction:column }
+article { position:fixed; inset:auto 12px 12px; border-radius:21px; padding:9px 14px 13px 18px; display:flex; flex-direction:column; max-height:calc(100vh - 24px) }
 header { display:flex; align-items:center; gap:10px; min-height:36px; padding-right:40px }
 .brand { stroke-width:2.6; width:22px; height:22px }
 circle { fill:white; stroke:none }
 strong { flex:1; overflow:hidden; font-size:15px; font-weight:600; white-space:nowrap; text-overflow:ellipsis }
 .close { position:absolute; right:9px; top:9px }
-p { color:#ccc; font-size:14px; line-height:20px; margin:4px 4px 0 0; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
-#action { display:flex; margin:10px 0 0 auto; border-radius:22px; padding:0 17px; font-size:13px; order:1 }
+.scroll-area { margin-top:4px }
+p { color:#ccc; font-size:14px; line-height:20px; margin:0; padding-right:4px; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text }
+article:not(.expanded) p { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+.expanded p { white-space:pre-wrap; padding-right:12px }
+.expanded p:focus-visible { outline:1px solid #777; outline-offset:-1px }
+footer { display:flex; margin-top:10px; align-items:center; gap:2px }
+footer button { font-size:13px; border-radius:22px; padding:0 10px; gap:6px }
+footer svg { width:16px; height:16px }
+#expand,#expand[hidden] + #copy { margin-left:-8px }
+.expanded #expand svg { transform:rotate(180deg) }
+#action { margin-left:auto; padding:0 17px }
+@media(max-width:364px) {
+  #expand svg,#copy svg { display:none }
+  footer button { padding:0 7px }
+}

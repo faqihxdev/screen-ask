@@ -12,6 +12,7 @@ pub struct Frame {
 pub struct Selection {
     pub rect: [u32; 4],
     pub strokes: Vec<Vec<[f32; 2]>>,
+    pub redactions: Vec<[u32; 4]>,
     pub scale: f32,
 }
 
@@ -50,6 +51,18 @@ impl Frame {
                 mark(&mut map, &stroke, selection.scale)?;
             }
             pixels = map.take();
+        }
+        // Overwrite all four channels after compositing so ink cannot expose a masked pixel.
+        for [left, top, right, bottom] in selection.redactions {
+            ensure!(
+                left < right && top < bottom && right <= w && bottom <= h,
+                "Invalid redaction."
+            );
+            for row in top..bottom {
+                let base = row as usize * w as usize;
+                pixels.as_chunks_mut::<4>().0[base + left as usize..base + right as usize]
+                    .fill([0, 0, 0, 255]);
+            }
         }
         let mut output = Vec::new();
         let mut encoder = png::Encoder::new(&mut output, w, h);
@@ -93,6 +106,13 @@ mod tests {
     use std::io::Cursor;
 
     fn render(rect: [u32; 4], strokes: Vec<Vec<[f32; 2]>>) -> Result<Vec<u8>> {
+        masked(rect, strokes, vec![])
+    }
+    fn masked(
+        rect: [u32; 4],
+        strokes: Vec<Vec<[f32; 2]>>,
+        redactions: Vec<[u32; 4]>,
+    ) -> Result<Vec<u8>> {
         let frame = Frame {
             width: 24,
             height: 16,
@@ -101,6 +121,7 @@ mod tests {
         let bytes = frame.encode(Selection {
             rect,
             strokes,
+            redactions,
             scale: 1.,
         })?;
         let mut decoder = png::Decoder::new(Cursor::new(bytes)).read_info()?;
@@ -108,6 +129,29 @@ mod tests {
         let info = decoder.next_frame(&mut output)?;
         assert_eq!((info.width, info.height), (rect[2], rect[3]));
         Ok(output)
+    }
+    #[test]
+    fn redactions_replace_pixels_including_ink_and_reject_bad_bounds() {
+        let rect = [3, 4, 12, 10];
+        let pen = vec![vec![[0., 4.], [12., 4.]]];
+        let original = render(rect, pen.clone()).unwrap();
+        let output = masked(rect, pen, vec![[0, 0, 4, 6], [3, 4, 12, 10]]).unwrap();
+        for (i, pixel) in output.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i % 12, i / 12);
+            if (x < 4 && y < 6) || (x >= 3 && y >= 4) {
+                assert_eq!(pixel, &[0, 0, 0, 255]);
+            } else {
+                assert_eq!(pixel, &original[i * 4..i * 4 + 4]);
+            }
+        }
+        for bad in [
+            [0, 0, 13, 10],
+            [1, 1, 1, 3],
+            [5, 6, 4, 8],
+            [0, 0, 12, u32::MAX],
+        ] {
+            assert!(masked(rect, vec![], vec![bad]).is_err());
+        }
     }
     #[test]
     fn includes_only_selected_pixels() {

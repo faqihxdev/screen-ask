@@ -5,7 +5,7 @@ const routes = (() => {
   const list = $("#projects"), search = $(".search input"), back = $("#back");
   const resetScrollbar = overlayScrollbar(list);
   const scratch = {id:null,title:"Scratch"};
-  let directory, pending, scope, options = [], active = 0;
+  let directory, pending, scope, previous, options = [], active = 0;
   let project = scratch, thread = null;
 
   function icon(id) {
@@ -26,13 +26,27 @@ const routes = (() => {
     return Math.floor(minutes/1440) + " d";
   }
 
+  function lastThread() {
+    return directory.threads.find(t => t.id === directory.history.thread);
+  }
+
+  function resumeLast() {
+    const last = lastThread();
+    if (last) choose(last.project || scratch,last);
+    else if (picker.hidden) {
+      const alert = $("form [role=alert]");
+      alert.textContent = "No recent ScreenAsk thread available. Choose a destination.";
+      alert.hidden = false;
+      layout();
+    }
+  }
+
   function display() {
-    const last = directory.threads.find(t => t.id === directory.history.thread);
+    const last = lastThread();
     resume.hidden = !last || !!thread || project !== scratch;
     if (last) {
       $("#resume span").textContent = "Resume " + last.title;
-      resume.title = "Last used in ScreenAsk · " + (last.project || scratch).title + " / " + last.title;
-      resume.onclick = () => choose(last.project || scratch,last);
+      resume.title = "Last used in ScreenAsk · " + (last.project || scratch).title + " / " + last.title + " (Ctrl or ⌘ R)";
     }
     $("#hint").hidden = !resume.hidden || !!thread;
     $("#folder").toggleAttribute("hidden",!!thread);
@@ -139,7 +153,10 @@ const routes = (() => {
         row.setAttribute("aria-description","Right arrow to browse threads");
       }
       row.onclick = e => {
-        if (canBrowse && e.target.closest(".browse")) browse(p);
+        if (canBrowse && e.target.closest(".browse")) {
+          highlight(index,false);
+          browse(p);
+        }
         else choose(p,t);
       };
       row.onpointermove = () => highlight(index,false);
@@ -151,7 +168,11 @@ const routes = (() => {
 
   function populate() {
     const q = search.value.trim().toLowerCase();
-    const matches = s => s.toLowerCase().includes(q);
+    const terms = q.split(/\s+/);
+    const matches = s => {
+      const text = s.toLowerCase();
+      return terms.every(term => text.includes(term));
+    };
     list.replaceChildren();
     search.removeAttribute("aria-activedescendant");
     options = [];
@@ -190,12 +211,19 @@ const routes = (() => {
   }
 
   function browse(p) {
+    if (p && !scope) previous = {query:search.value, index:active, top:list.scrollTop};
+    const restore = !p && scope && previous;
     scope = p;
     back.hidden = !p;
     $("#glass").toggleAttribute("hidden",!!p);
     search.placeholder = p ? "Search in " + p.title : "Search threads and projects";
-    search.value = "";
+    search.value = restore ? previous.query : "";
     populate();
+    if (restore) {
+      list.scrollTop = previous.top;
+      resetScrollbar();
+      highlight(previous.index,false);
+    }
     search.focus();
   }
 
@@ -203,6 +231,7 @@ const routes = (() => {
     if (!picker.hidden) return close();
     picker.hidden = false;
     button.setAttribute("aria-expanded","true");
+    previous = null;
     browse(null);
   }
 
@@ -228,6 +257,7 @@ const routes = (() => {
     else close();
   }
 
+  resume.onclick = resumeLast;
   back.onclick = () => browse(null);
   $("#dismiss").onclick = () => search.value ? browse(scope) : close();
   button.onclick = open;
@@ -236,5 +266,5 @@ const routes = (() => {
   document.addEventListener("pointerdown",e => {
     if (!picker.hidden && !picker.contains(e.target) && !button.contains(e.target) && !$("main").contains(e.target)) close();
   });
-  return {open,close,key,update,refresh,selection:()=>({project:project.id,thread:thread?.id ?? null})};
+  return {open,close,key,update,refresh,resumeLast,selection:()=>({project:project.id,thread:thread?.id ?? null})};
 })();

@@ -14,3 +14,14 @@ button.primary:hover { background:#dedede }
 svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none }
 .close { padding:0; border-radius:50%; color:#ccc }
 .close svg { width:18px; height:18px }
+.scroll-area { position:relative; display:flex; flex-direction:column; min-height:0 }
+.scroll-area > :first-child { overflow-y:auto; scrollbar-width:none }
+.scroll-area > :first-child::-webkit-scrollbar { display:none }
+.scroll-thumb { position:absolute; top:0; right:0; width:13px; touch-action:none; pointer-events:none; opacity:0 }
+.scroll-thumb::after { content:""; position:absolute; inset:0 2px 0 auto; width:4px; background:#999; border-radius:6px; box-shadow:0 0 0 1px #0008 }
+.scroll-thumb:is(.visible,:hover,.dragging) { pointer-events:auto; opacity:1 }
+.scroll-thumb:is(:hover,.dragging)::after { width:8px; background:#ddd }
+@media(prefers-reduced-motion:no-preference) {
+  .scroll-thumb { transition:opacity .16s }
+  .scroll-thumb::after { transition:width .12s }
+}

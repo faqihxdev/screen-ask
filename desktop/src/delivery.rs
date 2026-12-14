@@ -198,23 +198,24 @@ fn follow(app: &AppHandle, launch: Launch) {
                 "cancelled" => "Thread cancelled".into(),
                 _ => "Thread stopped".into(),
             };
-            return Ok((
-                title,
-                update
-                    .answer
-                    .unwrap_or_else(|| "View the thread in T3 Code.".into()),
-            ));
+            return Ok((title, update.answer));
         }
         anyhow::bail!("Timeout")
     })();
-    let (title, body) = status.unwrap_or_else(|_| {
-        (
-            "Couldn’t check the reply".into(),
-            "Open the thread to check its progress.".into(),
-        )
-    });
-    notice::show(
-        app,
-        Notice::new(title, body, "Open", Action::Open(launch.link)),
-    );
+    let notification = match status {
+        Ok((title, Some(body))) => Notice::reply(title, body, launch.link),
+        Ok((title, None)) => Notice::new(
+            title,
+            "View the thread in T3 Code.",
+            "Open",
+            Action::Open(launch.link),
+        ),
+        Err(_) => Notice::new(
+            "Couldn’t check the reply",
+            "Open the thread to check its progress.",
+            "Open",
+            Action::Open(launch.link),
+        ),
+    };
+    notice::show(app, notification);
 }

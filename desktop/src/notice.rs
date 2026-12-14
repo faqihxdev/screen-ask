@@ -17,6 +17,7 @@ pub struct Notice {
     body: String,
     label: String,
     sticky: bool,
+    reply: bool,
     #[serde(skip)]
     action: Action,
 }
@@ -32,11 +33,18 @@ impl Notice {
             body: body.into(),
             label: label.into(),
             sticky: matches!(action, Action::Retry(..) | Action::Connect),
+            reply: false,
             action,
         }
     }
     pub fn plain(title: impl Into<String>, body: impl Into<String>) -> Self {
         Self::new(title, body, "", Action::None)
+    }
+    pub fn reply(title: String, body: String, link: Option<String>) -> Self {
+        Self {
+            reply: true,
+            ..Self::new(title, body, "Open", Action::Open(link))
+        }
     }
 }
 
@@ -73,7 +81,10 @@ pub fn resume(app: &AppHandle) {
 }
 
 fn create(app: &AppHandle) -> anyhow::Result<()> {
-    let screen = crate::capture::active_monitor(app)?;
+    let screen = match app.try_state::<tauri::Monitor>() {
+        Some(display) => display.inner().clone(),
+        None => crate::capture::active_monitor(app)?,
+    };
     let bounds = screen.work_area();
     let scale = screen.scale_factor();
     // The transparent inset in notice.css is part of the card's 18px screen margin.
@@ -114,17 +125,86 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
 }
 
 #[tauri::command]
+pub async fn resize_reply(window: WebviewWindow, height: u32) -> Result<(), String> {
+    if window.label() != "notice" {
+        return Err("Invalid window".into());
+    }
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("Display unavailable")?;
+    let work = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let size = window.inner_size().map_err(|e| e.to_string())?;
+    let margin = (6. * scale).round() as i32;
+    let h = ((height.clamp(176, 560) as f64 * scale).round() as u32)
+        .min(work.size.height.saturating_sub(2 * margin as u32));
+    let position = PhysicalPosition::new(
+        work.position.x + work.size.width as i32 - size.width as i32 - margin,
+        work.position.y + work.size.height as i32 - h as i32 - margin,
+    );
+    let target = tauri::PhysicalSize::new(size.width, h);
+    #[cfg(windows)]
+    let (pos, dimensions) = (position, target);
+    #[cfg(target_os = "macos")]
+    let (pos, dimensions) = (
+        position.to_logical::<f64>(scale),
+        target.to_logical::<f64>(scale),
+    );
+    if h > size.height {
+        window.set_position(pos).map_err(|e| e.to_string())?;
+    }
+    window.set_size(dimensions).map_err(|e| e.to_string())?;
+    if h <= size.height {
+        window.set_position(pos).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub async fn check_resize(window: &WebviewWindow) -> bool {
+    let geometry = || {
+        let size = window.inner_size().ok()?;
+        let y = window.inner_position().ok()?.y;
+        Some((size.height, y + size.height as i32))
+    };
+    let Some((initial, bottom)) = geometry() else {
+        return false;
+    };
+    for height in [360, 176] {
+        if resize_reply(window.clone(), height).await.is_err() {
+            return false;
+        }
+        let Some((actual, edge)) = geometry() else {
+            return false;
+        };
+        if edge.abs_diff(bottom) > 2
+            || (height == 360 && actual <= initial)
+            || (height == 176 && actual.abs_diff(initial) > 1)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+#[tauri::command]
 pub fn content(
     app: AppHandle,
     window: WebviewWindow,
-) -> Result<(String, String, String, bool), String> {
+) -> Result<(String, String, String, bool, bool), String> {
     if window.label() != "notice" {
         return Err("Invalid window".into());
     }
     let state = app.state::<State>();
     let queue = state.notices.lock().unwrap();
     let n = queue.items.front().ok_or("Missing notification")?;
-    Ok((n.title.clone(), n.body.clone(), n.label.clone(), n.sticky))
+    Ok((
+        n.title.clone(),
+        n.body.clone(),
+        n.label.clone(),
+        n.sticky,
+        n.reply,
+    ))
 }
 
 #[tauri::command]

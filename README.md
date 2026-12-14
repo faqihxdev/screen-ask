@@ -15,7 +15,7 @@ Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to
 
 The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. When you start a capture, `xcap` reads one frame from the monitor under your pointer. The [capture overlay](ui/) displays that frame and sends the crop coordinates, pen strokes, prompt, and chosen destination back to Rust.
 
-[capture-core](capture-core/src/lib.rs) validates the crop, draws the strokes onto the selected pixels, and encodes a PNG. The toolbar, prompt, and dimming stay out of the image. [t3-client](t3-client/src/) uploads the PNG to T3 Code over the local loopback connection, starts or continues a thread, and checks the run for a reply. The desktop app creates the capture and notification windows on demand.
+[capture-core](capture-core/src/lib.rs) validates the crop, draws the strokes, replaces redacted pixels with opaque black, and encodes a PNG. The toolbar, prompt, and dimming stay out of the image. [t3-client](t3-client/src/) uploads the PNG to T3 Code over the local loopback connection, starts or continues a thread, and checks the run for a reply. The desktop app creates the capture and notification windows on demand.
 
 ![ScreenAsk architecture. The desktop app coordinates the shortcut, overlay, and notifications. It passes the frozen frame and selection to capture-core, then sends the resulting PNG and prompt through t3-client to local T3 Code.](docs/images/architecture.svg)
 
@@ -24,11 +24,12 @@ The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. Wh
 | Capability | How it works |
 | --- | --- |
 | Area or full display | Drag to select an area or press **Space** for the current display. Drag inside the crop to move it, drag a corner to resize it, or drag outside to start over. |
-| Pen and undo | Circle a detail with **Pen** or use the curved arrow to undo a stroke. Marks stay on the same pixels as you adjust the crop, switch to **Screen**, or return to **Area**. |
+| Last area | Start a fresh capture on the same display and press **R** to select the area you last submitted. Review the new image and redraw any redactions before sending. |
+| Pen and redaction | Circle a detail with **Pen** or drag a solid black rectangle with **Redact**. Marks stay anchored as you adjust the crop. The curved arrow undoes the latest visible mark. |
 | Voice or keyboard | The prompt takes focus after selection. With Dictate running, hold **Caps Lock** to speak and release it to paste the transcript. |
-| Follow-ups | After your first successful send, **Resume** selects the last thread you used through ScreenAsk. Review the destination, then press **Enter** to send. |
-| Projects and threads | Click **Scratch** to see recent T3 threads or search by title. Choose a project for a new thread with its defaults, or use the chevron to browse its threads. Your last named project stays near the top even after you use Scratch. |
-| Background replies | A notification confirms delivery. Another previews the answer or tells you when T3 needs input. Choose **Open** to continue in the thread. |
+| Follow-ups | After your first successful send, **Resume** or **Ctrl + R** (**Command + R** on macOS) selects the last thread you used through ScreenAsk. Review the destination, then press **Enter** to send. |
+| Projects and threads | Click **Scratch** to see recent T3 threads. Search with partial words in any order. For example, `tok bri` finds “Tokyo itinerary” in “Brief”. Choose a project for a new thread, or use the chevron to browse its threads. Going back restores your search and position. |
+| Background replies | A notification confirms delivery. Another previews the answer or tells you when T3 needs input. **Expand** keeps a long reply open for reading, **Copy** copies the complete reply, and **Open** continues in T3 Code. |
 | Delivery recovery | **Retry** keeps the image and prompt. If T3 doesn't confirm a follow-up, choose **Check thread** to see whether it arrived before sending it again. |
 
 ### Overlay states
@@ -72,18 +73,20 @@ Use **Refresh projects** to reload projects and threads immediately. The same me
 | Win + Shift + D | Start a capture on Windows |
 | Control + Option + Space | Start a capture on macOS |
 | Space | Select the full display when no area is selected |
+| R | Reuse the last submitted area before making a selection |
 | F2 | Hide or restore the controls to draw underneath them |
-| Ctrl + Z / Command + Z | Undo a pen stroke or the latest text edit |
+| Ctrl + Z / Command + Z | Undo a pen stroke, redaction, or text edit |
 | Ctrl + K / Command + K | Search projects and threads while composing a question |
+| Ctrl + R / Command + R | Select the last ScreenAsk thread while composing a question |
 | ↑ / ↓, then Enter | Choose a destination and return to the prompt |
 | → on a project | Browse its threads. Press Esc to return to all destinations. |
 | Shift + Enter | Insert a line break in the prompt |
 | Enter | Send the question and selection to T3 Code |
-| Esc | Cancel a drag, close the picker, restore hidden controls, or leave Pen mode. Press again as needed to cancel the capture. |
+| Esc | Cancel a drag, close the picker, restore controls, leave a drawing tool, or collapse an expanded reply. Press again as needed to cancel or dismiss. |
 
 ## Access and privacy
 
-- **Capture.** ScreenAsk keeps the frozen display in memory and leaves the clipboard untouched. When you send, T3 Code receives the prompt and a PNG of the selected pixels and visible marks. Its configured provider processes the prompt and image.
+- **Capture.** ScreenAsk keeps the frozen display in memory. Last area remembers the display and crop coordinates only until you quit. Each new capture starts with fresh pixels and no marks. When you send, T3 Code and its configured provider receive the prompt and cropped PNG with redactions applied. Only **Copy** writes a reply to the clipboard.
 - **Destinations.** ScreenAsk refreshes project and thread metadata in the background. It saves only the last successful thread ID and last named project ID locally for the picker. Titles stay in memory.
 - **Connection.** ScreenAsk pairs through the T3 CLI and stores the credential with Windows DPAPI or the macOS login Keychain. It requests `orchestration:read`, `orchestration:operate`, `settings:write`, and `source-control:write`. Revoke access in T3 Code under **Sharing & access**.
 - **Notifications.** Previews can show your prompt and the answer. A failed submission stays in memory until you retry, dismiss it, or quit. Quitting stops reply checks and leaves launched threads running.

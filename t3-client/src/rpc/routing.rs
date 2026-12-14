@@ -41,22 +41,59 @@ fn exchange(listener: &TcpListener, expected: &str, reply: Value) -> Value {
     args
 }
 
+fn local_client(server: &TcpListener) -> Client {
+    Client {
+        origin: local(&format!("http://{}", server.local_addr().unwrap())).unwrap(),
+        http: ureq::Agent::config_builder()
+            .proxy(None)
+            .timeout_global(Some(Duration::from_secs(5)))
+            .build()
+            .into(),
+        token: "test".into(),
+        session: None,
+        version: None,
+        sequence: 0,
+    }
+}
+
+#[test]
+fn reads_every_part_of_the_completed_reply_only() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = local_client(&server);
+    let service = thread::spawn(move || {
+        let item = json!({"runId":"r","itemId":"target","position":4,"type":"assistant_message","textTruncated":true,"text":"preview"});
+        let first = exchange(
+            &server,
+            "/mcp",
+            json!({"recentRuns":[{"runId":"r","status":"completed"}],"items":[item]}),
+        );
+        assert_eq!(first["name"], "t3_thread_read");
+        for (offset, body, more) in [(0, "Long ", true), (5, "reply", false)] {
+            let mut part = item.clone();
+            part["text"] = body.into();
+            part["textTruncated"] = more.into();
+            part["nextTextOffset"] = 5.into();
+            let page = exchange(&server, "/mcp", json!({"items":[part]}));
+            assert_eq!(page["arguments"]["itemId"], "target");
+            assert_eq!(page["arguments"]["textOffset"], offset);
+        }
+    });
+    let result = client
+        .read(&crate::Launch {
+            thread_id: "t".into(),
+            run_id: "r".into(),
+            link: None,
+        })
+        .unwrap();
+    assert_eq!(result.answer.as_deref(), Some("Long reply"));
+    service.join().unwrap();
+}
+
 #[test]
 fn uploads_then_replies_once_even_if_confirmation_is_missing() {
     for confirmed in [true, false] {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut client = Client {
-            origin: local(&format!("http://{}", server.local_addr().unwrap())).unwrap(),
-            http: ureq::Agent::config_builder()
-                .proxy(None)
-                .timeout_global(Some(Duration::from_secs(5)))
-                .build()
-                .into(),
-            token: "test".into(),
-            session: None,
-            version: None,
-            sequence: 0,
-        };
+        let mut client = local_client(&server);
         let service = thread::spawn(move || {
             let prepare = exchange(
                 &server,

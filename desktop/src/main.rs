@@ -18,7 +18,8 @@ struct State {
     active: AtomicBool,
     refreshing: AtomicBool,
     reconnect: AtomicBool,
-    frame: Mutex<Option<capture_core::Frame>>,
+    frame: Mutex<Option<capture::Frozen>>,
+    last_area: Mutex<Option<capture::Area>>,
     destinations: Mutex<destinations::Destinations>,
     notices: Mutex<notice::Queue>,
 }
@@ -34,6 +35,7 @@ fn main() {
             capture::submit,
             destinations::destinations,
             notice::content,
+            notice::resize_reply,
             notice::resolve
         ]);
     let context = tauri::generate_context!();

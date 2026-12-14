@@ -57,6 +57,7 @@ fn main() -> Result<()> {
     let png = frame.encode(Selection {
         rect: [0, 0, 500, 200],
         strokes: vec![],
+        redactions: vec![],
         scale: 1.,
     })?;
     let launch=client.launch(&Submission{destination:Destination::New(None),message:"Read the four digits in the generated test image. Reply with just those digits. Do not use tools or change anything.".into(),png,request_id:Uuid::new_v4()})?;
