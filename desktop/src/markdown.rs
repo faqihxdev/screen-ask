@@ -7,11 +7,11 @@ pub fn web_url(raw: &str) -> Option<String> {
         && u.has_host()
         && u.username().is_empty()
         && u.password().is_none())
-    .then(|| u.to_string())
+    .then(|| u.into())
 }
 
 pub fn render(body: &str) -> String {
-    let mut output = String::new();
+    let mut output = String::with_capacity(body.len());
     let mut link = false;
     // Never fetch images or pass model-supplied HTML through to a privileged webview.
     let events = Parser::new_ext(body, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH)
