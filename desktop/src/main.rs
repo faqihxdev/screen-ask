@@ -7,6 +7,8 @@ mod destinations;
 mod markdown;
 mod menu;
 mod notice;
+#[cfg(feature = "perf")]
+mod perf;
 
 use std::sync::{
     Mutex,
@@ -28,6 +30,8 @@ struct State {
 }
 
 fn main() {
+    #[cfg(feature = "perf")]
+    let start = std::time::Instant::now();
     let builder = tauri::Builder::default()
         .manage(State::default())
         .invoke_handler(tauri::generate_handler![
@@ -44,12 +48,14 @@ fn main() {
             destinations::destinations,
             notice::content,
             notice::resize_reply,
-            notice::resolve
+            notice::resolve,
+            #[cfg(feature = "perf")]
+            perf::measured
         ]);
     let context = tauri::generate_context!();
     if smoke_test() {
         builder
-            .setup(|app| {
+            .setup(move |app| {
                 #[cfg(target_os = "macos")]
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
                 let monitor = match std::env::args_os().nth(2) {
@@ -61,12 +67,16 @@ fn main() {
                     None => capture::active_monitor(app.handle())?,
                 };
                 app.manage(monitor.clone());
+                #[cfg(feature = "perf")]
+                perf::prepare(app.handle(), start);
                 let size = monitor.size();
                 let frame = capture_core::Frame {
                     width: size.width,
                     height: size.height,
                     rgba: vec![255; size.width as usize * size.height as usize * 4],
                 };
+                #[cfg(feature = "perf")]
+                perf::mark(app.handle(), "overlay");
                 capture::open_overlay(app.handle(), monitor, frame)?;
                 std::thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_secs(20));

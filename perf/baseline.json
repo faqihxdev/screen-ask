@@ -1,0 +1,233 @@
+{
+  "runs": 7,
+  "monitor": 0,
+  "summary": [
+    {
+      "metric": "answer",
+      "main": 12.4101,
+      "mainMAD": 0.8377
+    },
+    {
+      "metric": "answerWindow",
+      "main": 88.8352,
+      "mainMAD": 5.3624
+    },
+    {
+      "metric": "crop",
+      "main": 1.778,
+      "mainMAD": 0.03723
+    },
+    {
+      "metric": "cropBytes",
+      "main": 47697.0,
+      "mainMAD": 0.0
+    },
+    {
+      "metric": "delivery",
+      "main": 1.6765,
+      "mainMAD": 0.0883
+    },
+    {
+      "metric": "full",
+      "main": 7.63857,
+      "mainMAD": 0.13933
+    },
+    {
+      "metric": "fullBytes",
+      "main": 477943.0,
+      "mainMAD": 0.0
+    },
+    {
+      "metric": "height",
+      "main": 1600.0,
+      "mainMAD": 0.0
+    },
+    {
+      "metric": "markdown",
+      "main": 0.03482,
+      "mainMAD": 0.0014
+    },
+    {
+      "metric": "narrow",
+      "main": 0.30833,
+      "mainMAD": 0.00833
+    },
+    {
+      "metric": "overlay",
+      "main": 469.7417,
+      "mainMAD": 11.0062
+    },
+    {
+      "metric": "pen",
+      "main": 0.00278,
+      "mainMAD": 0.00028
+    },
+    {
+      "metric": "resize",
+      "main": 0.0375,
+      "mainMAD": 0.00042
+    },
+    {
+      "metric": "scale",
+      "main": 1.5,
+      "mainMAD": 0.0
+    },
+    {
+      "metric": "search",
+      "main": 12.46667,
+      "mainMAD": 0.25
+    },
+    {
+      "metric": "setup",
+      "main": 5.5508,
+      "mainMAD": 0.5558
+    },
+    {
+      "metric": "width",
+      "main": 2560.0,
+      "mainMAD": 0.0
+    }
+  ],
+  "samples": [
+    {
+      "answer": 13.805,
+      "answerWindow": 88.9288,
+      "crop": 1.7407666666666668,
+      "cropBytes": 47697.0,
+      "delivery": 1.6819000000000002,
+      "full": 7.638566666666667,
+      "fullBytes": 477943.0,
+      "height": 1600.0,
+      "markdown": 0.034262,
+      "narrow": 0.2916666666666667,
+      "overlay": 469.7417,
+      "pen": 0.002777777777777778,
+      "resize": 0.03916666662941377,
+      "scale": 1.5,
+      "search": 12.466666668653488,
+      "setup": 4.892600000000001,
+      "width": 2560.0,
+      "version": "main"
+    },
+    {
+      "answer": 12.4101,
+      "answerWindow": 103.664,
+      "crop": 1.8113,
+      "cropBytes": 47697.0,
+      "delivery": 1.6747999999999998,
+      "full": 7.7779,
+      "fullBytes": 477943.0,
+      "height": 1600.0,
+      "markdown": 0.036702,
+      "narrow": 0.316666666418314,
+      "overlay": 470.517,
+      "pen": 0.003333333341611756,
+      "resize": 0.0404166666790843,
+      "scale": 1.5,
+      "search": 13.533333333830038,
+      "setup": 6.0470999999999995,
+      "width": 2560.0,
+      "version": "main"
+    },
+    {
+      "answer": 11.3082,
+      "answerWindow": 88.8352,
+      "crop": 1.7721333333333333,
+      "cropBytes": 47697.0,
+      "delivery": 2.0457,
+      "full": 7.873066666666666,
+      "fullBytes": 477943.0,
+      "height": 1600.0,
+      "markdown": 0.036216,
+      "narrow": 0.316666666418314,
+      "overlay": 458.0049,
+      "pen": 0.002500000016556846,
+      "resize": 0.03708333329608043,
+      "scale": 1.5,
+      "search": 13.316666667660078,
+      "setup": 5.4589,
+      "width": 2560.0,
+      "version": "main"
+    },
+    {
+      "answer": 13.4261,
+      "answerWindow": 86.6685,
+      "crop": 1.6723,
+      "cropBytes": 47697.0,
+      "delivery": 1.5399,
+      "full": 7.643766666666667,
+      "fullBytes": 477943.0,
+      "height": 1600.0,
+      "markdown": 0.033242,
+      "narrow": 0.2916666666666667,
+      "overlay": 443.11879999999996,
+      "pen": 0.002777777777777778,
+      "resize": 0.0370833333581686,
+      "scale": 1.5,
+      "search": 12.133333332836628,
+      "setup": 4.995,
+      "width": 2560.0,
+      "version": "main"
+    },
+    {
+      "answer": 11.7725,
+      "answerWindow": 80.1129,
+      "crop": 1.7779999999999998,
+      "cropBytes": 47697.0,
+      "delivery": 1.5881999999999998,
+      "full": 7.341166666666666,
+      "fullBytes": 477943.0,
+      "height": 1600.0,
+      "markdown": 0.037014,
+      "narrow": 0.316666666418314,
+      "overlay": 442.0842,
+      "pen": 0.002777777777777778,
+      "resize": 0.0375,
+      "scale": 1.5,
+      "search": 12.266666665673256,
+      "setup": 6.144100000000001,
+      "width": 2560.0,
+      "version": "main"
+    },
+    {
+      "answer": 12.002699999999999,
+      "answerWindow": 83.4728,
+      "crop": 2.0558,
+      "cropBytes": 47697.0,
+      "delivery": 1.8516,
+      "full": 7.3206999999999995,
+      "fullBytes": 477943.0,
+      "height": 1600.0,
+      "markdown": 0.034818,
+      "narrow": 0.308333333581686,
+      "overlay": 480.7479,
+      "pen": 0.0024999999751647312,
+      "resize": 0.03708333329608043,
+      "scale": 1.5,
+      "search": 12.216666666169962,
+      "setup": 5.5508,
+      "width": 2560.0,
+      "version": "main"
+    },
+    {
+      "answer": 13.2478,
+      "answerWindow": 96.5021,
+      "crop": 1.9903000000000002,
+      "cropBytes": 47697.0,
+      "delivery": 1.6765,
+      "full": 7.5212,
+      "fullBytes": 477943.0,
+      "height": 1600.0,
+      "markdown": 0.03423,
+      "narrow": 0.308333333581686,
+      "overlay": 477.65619999999996,
+      "pen": 0.003611111102832688,
+      "resize": 0.04499999998758237,
+      "scale": 1.5,
+      "search": 12.549999999503294,
+      "setup": 6.684,
+      "width": 2560.0,
+      "version": "main"
+    }
+  ]
+}

@@ -182,6 +182,11 @@ fn decode(raw: &str, sse: bool, id: u64) -> Result<Value> {
 #[cfg(test)]
 mod routing;
 
+#[cfg(any(test, feature = "perf"))]
+mod fixture;
+#[cfg(feature = "perf")]
+pub use fixture::measure_delivery;
+
 #[cfg(test)]
 mod tests {
     use super::*;

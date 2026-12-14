@@ -4,6 +4,8 @@ mod quick;
 pub use directory::{Directory, Thread};
 pub use quick::{Model, QuickModel};
 mod rpc;
+#[cfg(feature = "perf")]
+pub use rpc::measure_delivery;
 mod store;
 
 use anyhow::{Context, Result, ensure};

@@ -1,0 +1,44 @@
+[
+  {
+    "sample": 1,
+    "workingSetMiB": 33.2578125,
+    "privateMiB": 8.17578125,
+    "cpuSeconds": 2.203125
+  },
+  {
+    "sample": 2,
+    "workingSetMiB": 33.2578125,
+    "privateMiB": 8.17578125,
+    "cpuSeconds": 2.203125
+  },
+  {
+    "sample": 3,
+    "workingSetMiB": 33.2578125,
+    "privateMiB": 8.17578125,
+    "cpuSeconds": 2.203125
+  },
+  {
+    "sample": 4,
+    "workingSetMiB": 33.2578125,
+    "privateMiB": 8.17578125,
+    "cpuSeconds": 2.203125
+  },
+  {
+    "sample": 5,
+    "workingSetMiB": 33.2578125,
+    "privateMiB": 8.17578125,
+    "cpuSeconds": 2.203125
+  },
+  {
+    "sample": 6,
+    "workingSetMiB": 33.2578125,
+    "privateMiB": 8.17578125,
+    "cpuSeconds": 2.203125
+  },
+  {
+    "sample": 7,
+    "workingSetMiB": 33.2578125,
+    "privateMiB": 8.17578125,
+    "cpuSeconds": 2.203125
+  }
+]

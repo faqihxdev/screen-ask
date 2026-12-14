@@ -1,60 +1,7 @@
+use super::fixture::{exchange, local_client};
 use super::*;
 use crate::{Destination, Submission, Thread, Unconfirmed};
-use std::{
-    io::{BufRead, BufReader, Read, Write},
-    net::TcpListener,
-    thread,
-};
-
-fn exchange(listener: &TcpListener, expected: &str, reply: Value) -> Value {
-    let (mut stream, _) = listener.accept().unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    let mut input = BufReader::new(&stream);
-    let mut line = String::new();
-    input.read_line(&mut line).unwrap();
-    assert_eq!(line.split_whitespace().nth(1), Some(expected));
-    let mut len = 0;
-    for header in input.by_ref().lines() {
-        let header = header.unwrap();
-        if header.is_empty() {
-            break;
-        }
-        if let Some(size) = header.to_ascii_lowercase().strip_prefix("content-length: ") {
-            len = size.parse().unwrap();
-        }
-    }
-    let mut body = vec![0; len];
-    input.read_exact(&mut body).unwrap();
-    let (args, response) = if expected == "/mcp" {
-        let request: Value = serde_json::from_slice(&body).unwrap();
-        (
-            request["params"].clone(),
-            json!({"id":request["id"],"result":{"structuredContent":reply}}).to_string(),
-        )
-    } else {
-        assert_eq!(body, b"test pixels");
-        (Value::Null, String::new())
-    };
-    write!(stream,"HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}",response.len(),response).unwrap();
-    args
-}
-
-fn local_client(server: &TcpListener) -> Client {
-    Client {
-        origin: local(&format!("http://{}", server.local_addr().unwrap())).unwrap(),
-        http: ureq::Agent::config_builder()
-            .proxy(None)
-            .timeout_global(Some(Duration::from_secs(5)))
-            .build()
-            .into(),
-        token: "test".into(),
-        session: None,
-        version: None,
-        sequence: 0,
-    }
-}
+use std::{net::TcpListener, thread};
 
 #[test]
 fn reads_every_part_of_the_completed_reply_only() {

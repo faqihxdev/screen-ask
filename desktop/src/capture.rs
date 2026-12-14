@@ -274,6 +274,13 @@ pub async fn reveal(
                 app.exit(4);
                 return Ok(());
             }
+            #[cfg(feature = "perf")]
+            if crate::perf::enabled() {
+                crate::perf::stop(&app, "overlay");
+                return window
+                    .eval(include_str!("../../perf/interact.js"))
+                    .map_err(|e| e.to_string());
+            }
             notice::show(
                 &app,
                 notice::Notice::reply("Test".into(), "Synthetic notification. ".repeat(40), None),

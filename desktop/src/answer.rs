@@ -258,12 +258,19 @@ pub async fn fit_answer(app: AppHandle, window: WebviewWindow, height: u32) -> R
             return Ok(());
         }
         if job.result.lock().unwrap().is_none() {
+            #[cfg(feature = "perf")]
+            crate::perf::mark(&app, "answer");
             job.finish(Ok(Update {
                 status: "completed".into(),
                 answer: Some("**90 minutes**\n\n```txt\nexample\n```".into()),
             }));
             let _ = window.eval("window.refreshAnswer()");
         } else {
+            #[cfg(feature = "perf")]
+            if crate::perf::enabled() {
+                crate::perf::stop(&app, "answer");
+                crate::perf::save(&app);
+            }
             app.exit(
                 if window
                     .outer_size()

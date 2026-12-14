@@ -3,6 +3,9 @@ name = "screenask"
 version = "2.0.0"
 edition = "2024"
 
+[features]
+perf = ["t3-client/perf"]
+
 [dependencies]
 capture-core = { path = "../capture-core" }
 t3-client = { path = "../t3-client" }

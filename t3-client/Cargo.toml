@@ -3,6 +3,9 @@ name = "t3-client"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+perf = []
+
 [dependencies]
 anyhow.workspace = true
 uuid.workspace = true
