@@ -7,6 +7,7 @@ const routes = (() => {
   const scratch = {id:null,title:"Scratch"};
   let directory, pending, scope, previous, options = [], active = 0;
   let project = scratch, thread = null;
+  let rendered, threadText;
 
   function icon(id) {
     const copy = $(id).cloneNode(true);
@@ -68,6 +69,7 @@ const routes = (() => {
       return;
     }
     directory = data;
+    threadText = null;
     display();
     if (!picker.hidden) populate();
   }
@@ -84,6 +86,7 @@ const routes = (() => {
   }
 
   function close() {
+    rendered = null;
     picker.hidden = true;
     button.setAttribute("aria-expanded","false");
     if (pending) { update(pending); pending = null; }
@@ -168,27 +171,33 @@ const routes = (() => {
   function populate() {
     const q = search.value.trim().toLowerCase();
     const terms = q.split(/\s+/);
-    const matches = s => {
-      const text = s.toLowerCase();
-      return terms.every(term => text.includes(term));
-    };
+    const includesTerms = text => terms.every(term => text.includes(term));
+    const matches = s => includesTerms(s.toLowerCase());
+    if (q && !scope) {
+      threadText ??= directory.threads.map(t => (t.title+" "+(t.project || scratch).title).toLowerCase());
+    }
+    const threads = directory.threads.filter((t,i) => {
+      if (scope) return (t.project || scratch).id === scope.id && matches(t.title);
+      return q ? includesTerms(threadText[i]) : !t.quiet;
+    });
+    const last = directory.history.project;
+    const projects = scope ? [] : directory.projects.filter(p => matches(p.title));
+    projects.sort((a,b) => Number(b.id === last) - Number(a.id === last));
+    if (!scope && matches(scratch.title)) projects.unshift(scratch);
+    const same = (a,b) => a.length === b.length && a.every((item,i) => item === b[i]);
+    // Limit reuse to a typing burst so relative timestamps refresh on the next search.
+    if (q && rendered && rendered.scope === scope && same(threads,rendered.threads) &&
+        same(projects,rendered.projects) && Date.now() - rendered.time < 1000) {
+      resetResults();
+      return;
+    }
+    rendered = q ? {threads,projects,scope,time:Date.now()} : null;
     list.replaceChildren();
     search.removeAttribute("aria-activedescendant");
     options = [];
     active = 0;
     if (scope && !q) group(scope.title,[{p:scope}]);
-    const threads = directory.threads.filter(t => {
-      const p = t.project || scratch;
-      if (scope) return p.id === scope.id && matches(t.title);
-      return q ? matches(t.title + " " + p.title) : !t.quiet;
-    });
-    const newThreads = () => {
-      const last = directory.history.project;
-      const projects = directory.projects.filter(p => matches(p.title));
-      projects.sort((a,b) => Number(b.id === last) - Number(a.id === last));
-      if (matches(scratch.title)) projects.unshift(scratch);
-      group("New thread in",projects.map(p => ({p})));
-    };
+    const newThreads = () => group("New thread in",projects.map(p => ({p})));
     if (q && !scope) newThreads();
     const count = parseFloat(picker.style.maxHeight) < 370 ? 2 : 3;
     group(scope ? "Threads in " + scope.title : q ? "Matching threads" : "Recent threads",
@@ -199,6 +208,10 @@ const routes = (() => {
     $("#dismiss").setAttribute("aria-label",q ? "Clear search" : "Close picker");
     $("#pickerHint").textContent = directory.unavailable ? "Couldn’t refresh threads. Try Refresh projects." :
       scope ? "← All destinations · Enter Choose" : "↑ ↓ Navigate · Enter Choose · → Browse project";
+    resetResults();
+  }
+
+  function resetResults() {
     list.scrollTop = 0;
     resetScrollbar();
     highlight(0,false);
