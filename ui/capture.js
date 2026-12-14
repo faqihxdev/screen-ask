@@ -2,6 +2,7 @@
 const surface = $("main"), box = $("#selection"), marks = $("#marks");
 const form = $("form"), promptBox = $("textarea"), picker = $("section");
 const toolbar = $("nav");
+const resetPromptScrollbar = overlayScrollbar(promptBox);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
 const px = value => value + "px";
 let width, height;
@@ -313,6 +314,7 @@ promptBox.oninput = () => {
   $("#send").disabled = !promptBox.value.trim() || sending;
   promptBox.style.height = "auto";
   promptBox.style.height = px(promptBox.scrollHeight);
+  resetPromptScrollbar();
   layout();
 };
 form.onsubmit = async e => {

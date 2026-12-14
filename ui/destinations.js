@@ -3,6 +3,7 @@
 const routes = (() => {
   const button = $("#project"), resume = $("#resume"), picker = $("#picker");
   const list = $("#projects"), search = $(".search input"), back = $("#back");
+  const resetScrollbar = overlayScrollbar(list);
   const scratch = {id:null,title:"Scratch"};
   let directory, pending, scope, options = [], active = 0;
   let project = scratch, thread = null;
@@ -179,6 +180,7 @@ const routes = (() => {
     $("#pickerHint").textContent = directory.unavailable ? "Couldn’t refresh threads. Try Refresh projects." :
       scope ? "← All destinations · Enter Choose" : "↑ ↓ Navigate · Enter Choose · → Browse project";
     list.scrollTop = 0;
+    resetScrollbar();
     highlight(0,false);
     scrollHint();
   }

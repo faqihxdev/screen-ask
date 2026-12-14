@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="capture.css">
 <script defer src="common.js"></script>
+<script defer src="scrollbar.js"></script>
 <script defer src="destinations.js"></script>
 <script defer src="capture.js"></script>
 <body>
@@ -30,7 +31,9 @@
 <aside class="panel" id="help">Drag to select <span>or press</span> <kbd>Space</kbd> for full screen</aside>
 <aside id="restore" class="panel" hidden>Press <kbd>F2</kbd> or <kbd>Esc</kbd> to show controls</aside>
 <form class="panel" hidden>
-  <textarea rows="1" aria-label="Ask T3 Code" placeholder="Ask T3 about this selection…" spellcheck="true"></textarea>
+  <div class="scroll-area">
+    <textarea rows="1" aria-label="Ask T3 Code" placeholder="Ask T3 about this selection…" spellcheck="true"></textarea>
+  </div>
   <footer>
     <button id="project" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="picker" aria-keyshortcuts="Control+k Meta+k">
       <svg id="folder"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
@@ -49,7 +52,9 @@
       <input type="search" role="combobox" aria-controls="projects" aria-expanded="true" aria-autocomplete="list" aria-label="Search threads and projects" placeholder="Search threads and projects" autocomplete="off">
       <button type="button" id="dismiss" aria-label="Close picker" title="Close (Esc)"><svg><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </div>
-    <div id="projects" role="listbox" aria-label="Destination"></div>
+    <div class="scroll-area">
+      <div id="projects" role="listbox" aria-label="Destination"></div>
+    </div>
     <p role="status" hidden>No matching threads or projects</p>
     <div id="pickerHint">↑ ↓ Navigate · Enter Choose · → Browse project</div>
   </section>

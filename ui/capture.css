@@ -30,13 +30,14 @@ nav { top:20px; border-radius:20px; gap:4px; padding:7px }
 body.clear nav, body.clear form, body.clear #help { visibility:hidden }
 #help,#restore { pointer-events:none }
 main { outline:none }
-form [role=alert] { border-top:1px solid #555; margin-top:10px; padding:10px 6px 2px; font-weight:550 }
+form [role=alert] { border-top:1px solid #555; margin:10px -12px 0; padding:10px 18px 2px; font-weight:550 }
 aside { bottom:32px; padding:10px 18px; border-radius:15px; gap:5px; font-weight:500 }
 aside span,#hint { color:#aaa; font-weight:400 }
 kbd { font:500 12px system-ui; border:1px solid #595959; border-bottom-width:2px; padding:2px 7px; border-radius:6px; margin:0 2px; background:#202020 }
 form { position:fixed; width:min(484px,100vw - 24px); border-radius:22px; padding:14px 12px 11px }
 form:focus-within { border-color:#888 }
-textarea { display:block; padding:0 6px; margin:2px 0; width:100%; min-height:32px; max-height:138px; scroll-padding-block:8px; outline:0; resize:none; font-size:16px; line-height:23px; user-select:text }
+form > .scroll-area { margin:2px 0 }
+textarea { display:block; padding:0 6px; width:100%; min-height:32px; max-height:138px; scroll-padding-block:8px; outline:0; resize:none; font-size:16px; line-height:23px; user-select:text }
 @media(max-height:600px){ textarea { max-height:92px } }
 textarea::placeholder,input::placeholder { color:#a6a6a6; opacity:1 }
 footer { display:flex; gap:10px; align-items:center; margin-top:7px }
@@ -53,16 +54,27 @@ footer { display:flex; gap:10px; align-items:center; margin-top:7px }
 #send:hover { background:#ddd }
 #send:disabled { background:#363636; color:#adadad }
 #send svg { stroke-width:2.3 }
-section { position:absolute; left:0; border-radius:16px; width:min(446px,100%); padding:6px; display:flex; flex-direction:column }
-.search { flex:none; display:flex; align-items:center; gap:9px; padding:1px 2px 5px 10px; border-bottom:1px solid #333; color:#bbb }
+section { position:absolute; left:0; border-radius:16px; width:min(446px,100%); padding:6px 0; display:flex; flex-direction:column }
+.search { flex:none; display:flex; align-items:center; gap:9px; padding:1px 8px 5px 16px; border-bottom:1px solid #333; color:#bbb }
 .search:focus-within { color:white; border-color:#777 }
 .search button { padding:0; min-height:32px; min-width:32px; border-radius:50% }
 .search input { flex:1; min-width:0; outline:none; padding:7px 0; color:white; user-select:text }
 .search input::-webkit-search-cancel-button { display:none }
 .group,#pickerHint { font-size:12px; color:#b5b5b5; padding:10px 11px 5px; overflow-wrap:anywhere }
-#pickerHint { border-top:1px solid #333; margin-top:4px; padding:7px 9px 2px }
+#pickerHint { border-top:1px solid #333; margin-top:4px; padding:7px 15px 2px }
 @media(max-height:650px){ #pickerHint {display:none} }
-#projects { min-height:0; overflow-y:auto; scrollbar-width:thin }
+.scroll-area { position:relative; display:flex; flex-direction:column; min-height:0 }
+.scroll-area > :first-child { overflow-y:auto; scrollbar-width:none }
+.scroll-area > :first-child::-webkit-scrollbar { display:none }
+.scroll-thumb { position:absolute; top:0; right:0; width:13px; touch-action:none; pointer-events:none; opacity:0 }
+.scroll-thumb::after { content:""; position:absolute; inset:0 2px 0 auto; width:4px; background:#999; border-radius:6px; box-shadow:0 0 0 1px #0008 }
+.scroll-thumb:is(.visible,:hover,.dragging) { pointer-events:auto; opacity:1 }
+.scroll-thumb:is(:hover,.dragging)::after { width:8px; background:#ddd }
+@media(prefers-reduced-motion:no-preference) {
+  .scroll-thumb { transition:opacity .16s }
+  .scroll-thumb::after { transition:width .12s }
+}
+#projects { min-height:0; padding:0 6px }
 #projects.more { mask-image:linear-gradient(black calc(100% - 14px),transparent); scroll-padding-bottom:14px }
 [role=option] { display:flex; align-items:center; border-radius:10px; padding:6px 10px; min-height:40px; cursor:pointer; gap:9px; font-weight:500 }
 [role=option].active { color:#000; background:white }
@@ -74,5 +86,5 @@ section { position:absolute; left:0; border-radius:16px; width:min(446px,100%); 
 .browse:hover { background:#8885 }
 .browse svg { transform:rotate(-90deg); color:inherit; width:16px }
 #project[aria-expanded=true] .chevron { transform:rotate(180deg) }
-p,[role=alert] { padding:6px 10px; color:#ddd }
+p,[role=alert] { padding:6px 16px; color:#ddd }
 @media(max-width:490px) { #hint { display:none } #project {flex-shrink:0} nav {gap:1px} nav button {padding:0 6px} }
