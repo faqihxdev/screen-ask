@@ -43,7 +43,7 @@
     <mask id="shade" maskUnits="userSpaceOnUse" x="0" y="0" width="960" height="448">
       <rect width="960" height="448" fill="white"/>
       <g transform="translate(104 165)">
-        <rect class="loop" style="--motion:select" width="752" height="110" fill="black"/>
+        <rect class="loop" style="--motion:select" width="752" height="110" rx="10" fill="black"/>
       </g>
     </mask>
     <clipPath id="question"><rect class="loop" style="--motion:type" width="374" height="28"/></clipPath>
@@ -105,7 +105,10 @@
     <g class="loop" style="--motion:tools">
       <rect width="960" height="448" fill="#000" opacity=".53" mask="url(#shade)"/>
       <g transform="translate(104 165)">
-        <rect class="loop" style="--motion:select" width="752" height="110" fill="none" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+        <g class="loop" style="--motion:select" fill="none" stroke-linecap="round" stroke-dasharray="6 5">
+          <rect width="752" height="110" rx="10" stroke="black" stroke-opacity=".6" stroke-width="3" vector-effect="non-scaling-stroke"/>
+          <rect width="752" height="110" rx="10" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+        </g>
         <g class="loop" style="--motion:handles" opacity="0" fill="white" stroke="#555">
           <circle r="6"/>
           <g class="loop" style="--motion:right"><circle r="6"/><circle r="6" class="loop" style="--motion:bottom"/></g>

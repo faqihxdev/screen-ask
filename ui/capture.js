@@ -1,7 +1,7 @@
 "use strict";
 const surface = $("main"), box = $("#selection"), marks = $("#marks");
 const form = $("form"), promptBox = $("textarea"), picker = $("section");
-const toolbar = $("nav");
+const toolbar = $("nav"), size = $("#size");
 const resetPromptScrollbar = overlayScrollbar(promptBox);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
 const px = value => value + "px";
@@ -38,6 +38,42 @@ function positionTools() {
   if (safe.length) toolbar.style.left = px(safe[0]);
   else toolbar.style.top = px(y+h < 155 ? y+h+16 : y+16);
 }
+function positionSize() {
+  const {x,y,w,h} = rect;
+  size.hidden = !gesture || !!tool || w < 4 || h < 4;
+  if (size.hidden) return;
+  const [, ,rw,rh] = bounds();
+  const label = rw + " × " + rh;
+  if (size.value !== label) size.value = label;
+  // Tabular digits keep the badge the same width between digit-count changes.
+  if (gesture.digits !== label.length) {
+    gesture.digits = label.length;
+    gesture.badge = size.getBoundingClientRect();
+  }
+  const {width:bw,height:bh} = gesture.badge;
+  const gap = 12, margin = 6;
+  const right = frameWidth-bw-margin, bottom = frameHeight-bh-margin;
+  const left = clamp(x,margin,right), top = clamp(y,margin,bottom);
+  const end = clamp(x+w-bw,margin,right);
+  const low = clamp(y+h-bh,margin,bottom);
+  const candidates = [
+    [left,y-bh-gap],[end,y-bh-gap],
+    [left,y+h+gap],[end,y+h+gap],
+    [x+w+gap,top],[x-bw-gap,top],
+    [x+w+gap,low],[x-bw-gap,low]
+  ];
+  if (w >= bw+gap*2 && h >= bh+gap*2) {
+    candidates.push([x+gap,y+gap],[x+gap,y+h-bh-gap]);
+  }
+  const bar = gesture.bar;
+  const spot = candidates.find(([a,b]) =>
+    a >= margin && a <= right && b >= margin && b <= bottom &&
+    (!bar || a+bw+margin <= bar.left || a >= bar.right+margin ||
+      b+bh+margin <= bar.top || b >= bar.bottom+margin));
+  if (!spot) { size.hidden = true; return; }
+  size.style.left = px(spot[0]);
+  size.style.top = px(spot[1]);
+}
 function layout() {
   if (!gesture) positionTools();
   if (!rect) return;
@@ -46,9 +82,7 @@ function layout() {
   for (const edit of edits) if (edit.mask) positionMask(edit);
   box.classList.toggle("full", whole());
   box.classList.toggle("tiny", w < 40 || h < 40);
-  const [, , rw,rh] = bounds();
-  $("#size").value = rw + " × " + rh;
-  $("#size").hidden = !gesture || !!tool || w < 120 || h < 48;
+  positionSize();
   if (form.hidden) return;
   const fw = form.offsetWidth, fh = form.offsetHeight;
   let left = clamp(x + (w-fw)/2, 12, innerWidth-fw-12);
@@ -251,6 +285,7 @@ surface.onpointerdown = e => {
     if (edits.length === 1 || !marks.width) redraw();
     else paint(edits.at(-1).line);
   } else {
+    if (!document.body.classList.contains("clear")) gesture.bar = toolbar.getBoundingClientRect();
     if (mode === "new") {
       rect = null;
       box.hidden = true;
