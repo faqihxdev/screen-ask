@@ -30,7 +30,7 @@ The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. Wh
 | Quick answer | Read a Markdown answer in a floating window. Move it by the header, resize it by the edges or copy an individual code block. **Open in T3** continues the conversation. |
 | Follow-ups | After your first successful send, **Resume** or **Ctrl + R** (**Command + R** on macOS) selects the last thread you used through ScreenAsk. Review the destination, then press **Enter** to send. |
 | Projects and threads | Click **Scratch** to see recent T3 threads. Search with partial words in any order. For example, `tok bri` finds “Tokyo itinerary” in “Brief”. Choose a project for a new thread, or use the chevron to browse its threads. Going back restores your search and position. |
-| Background replies | A notification confirms delivery. Another previews the answer or tells you when T3 needs input. **Expand** keeps a long reply open for reading, **Copy** copies the complete reply, and **Open** continues in T3 Code. |
+| Background replies | A notification confirms delivery. Another previews the formatted reply or tells you when T3 needs input. **Expand** keeps a long reply open for reading, **Copy** copies the complete Markdown, and **Open** continues in T3 Code. |
 | Delivery recovery | **Retry** keeps the image and prompt. If T3 doesn't confirm a follow-up, choose **Check thread** to see whether it arrived before sending it again. |
 
 ### Quick answer

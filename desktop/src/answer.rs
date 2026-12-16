@@ -310,7 +310,9 @@ pub async fn close_answer(app: AppHandle, window: WebviewWindow, open: bool) -> 
 
 #[tauri::command]
 pub async fn open_link(app: AppHandle, window: WebviewWindow, url: String) -> Result<(), String> {
-    get(&app, &window)?;
+    if window.label() != "notice" || !notice::showing_reply(&app) {
+        get(&app, &window)?;
+    }
     let url = markdown::web_url(&url).ok_or("Invalid link")?;
     delivery::open(&app, Some(url));
     Ok(())

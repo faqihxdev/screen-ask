@@ -336,10 +336,14 @@ pub async fn reveal(
             }
             notice::show(
                 &app,
-                notice::Notice::reply("Test".into(), "Synthetic notification. ".repeat(40), None),
+                notice::Notice::reply(
+                    "Test".into(),
+                    "**Synthetic** notification with `code`. ".repeat(40),
+                    None,
+                ),
             );
             notice::show(&app, notice::Notice::plain("Second", "Queued reply"));
-        } else if notice::content(app.clone(), window.clone())?.0 == "Test" {
+        } else if notice::content(app.clone(), window.clone())?.title == "Test" {
             if !notice::check_resize(&window).await {
                 app.exit(5);
                 return Ok(());

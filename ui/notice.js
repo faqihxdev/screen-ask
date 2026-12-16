@@ -1,10 +1,16 @@
 "use strict";
 (async () => {
-  const [title, body, label, sticky, reply] = await invoke("content");
+  const {title, body, label, sticky, html} = await invoke("content");
+  const reply = html != null;
   const card = $("article"), answer = $("#answer"), expand = $("#expand");
-  $("strong").textContent = $("strong").title = title;
-  answer.textContent = body;
-  if (!reply) answer.title = body;
+  const heading = $("#title");
+  heading.textContent = heading.title = title;
+  if (reply) {
+    answer.classList.add("markdown");
+    renderMarkdown(answer,html);
+  } else {
+    answer.textContent = answer.title = body;
+  }
   if (sticky && /retry/i.test(label)) {
     $(".close").setAttribute("aria-label","Discard selection");
     $(".close").title = "Discard selection";
@@ -13,7 +19,12 @@
   $("#action").hidden = !label;
   $("footer").hidden = !label && !reply;
   $("#copy").hidden = !reply;
-  expand.hidden = !reply || (answer.scrollHeight <= answer.clientHeight && !body.includes("\n"));
+  expand.hidden = !reply || (answer.scrollHeight <= answer.clientHeight && !body.includes("\n") &&
+    !answer.querySelector("pre,table"));
+  function linkFocus(open) {
+    for (const link of answer.querySelectorAll("a")) link.tabIndex = open || expand.hidden ? 0 : -1;
+  }
+  linkFocus(false);
   let timer, done = false, expanded = false;
   const close = act => {
     if (done) return;
@@ -24,18 +35,20 @@
   function schedule() {
     clearTimeout(timer);
     if (!sticky && !expanded && !document.hidden && !card.matches(":hover") && !(document.hasFocus() && card.matches(":focus-within"))) {
-      const clipped = answer.scrollHeight > answer.clientHeight || $("strong").scrollWidth > $("strong").clientWidth;
+      const clipped = answer.scrollHeight > answer.clientHeight || heading.scrollWidth > heading.clientWidth;
       timer = setTimeout(() => close(false), clipped ? 16000 : 9000);
     }
   }
-  if (reply) overlayScrollbar(answer);
+  const resetScrollbar = reply && overlayScrollbar(answer);
   function display(open) {
     expanded = open;
     card.classList.toggle("expanded",open);
     expand.setAttribute("aria-expanded",String(open));
     $("#expand span").textContent = open ? "Collapse" : "Expand";
     answer.tabIndex = open ? 0 : -1;
+    linkFocus(open);
     answer.scrollTop = 0;
+    resetScrollbar();
     schedule();
   }
   expand.onclick = async () => {
@@ -55,7 +68,10 @@
       else if (!expand.hidden) expand.focus();
     }
   };
-  if (reply) copyFeedback($("#copy"),body);
+  if (reply) {
+    $("#copy").title = "Copy full answer as Markdown";
+    copyFeedback($("#copy"),body);
+  }
   $(".close").onclick = () => close(false);
   $("#action").onclick = () => close(true);
   document.onkeydown = e => {

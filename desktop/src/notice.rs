@@ -1,4 +1,4 @@
-use crate::{State, delivery, is_active, worker};
+use crate::{State, delivery, is_active, markdown, worker};
 use std::collections::VecDeque;
 use tauri::{
     AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -11,14 +11,17 @@ pub enum Action {
     Retry(Box<t3_client::Submission>, bool, tauri::Monitor),
 }
 
-#[derive(serde::Serialize)]
-pub struct Notice {
-    title: String,
+#[derive(Clone, serde::Serialize)]
+pub struct Content {
+    pub title: String,
     body: String,
     label: String,
     sticky: bool,
-    reply: bool,
-    #[serde(skip)]
+    html: Option<String>,
+}
+
+pub struct Notice {
+    content: Content,
     action: Action,
 }
 impl Notice {
@@ -29,11 +32,13 @@ impl Notice {
         action: Action,
     ) -> Self {
         Self {
-            title: title.into(),
-            body: body.into(),
-            label: label.into(),
-            sticky: matches!(action, Action::Retry(..) | Action::Connect),
-            reply: false,
+            content: Content {
+                title: title.into(),
+                body: body.into(),
+                label: label.into(),
+                sticky: matches!(action, Action::Retry(..) | Action::Connect),
+                html: None,
+            },
             action,
         }
     }
@@ -41,10 +46,9 @@ impl Notice {
         Self::new(title, body, "", Action::None)
     }
     pub fn reply(title: String, body: String, link: Option<String>) -> Self {
-        Self {
-            reply: true,
-            ..Self::new(title, body, "Open", Action::Open(link))
-        }
+        let mut notice = Self::new(title, body, "Open", Action::Open(link));
+        notice.content.html = Some(markdown::render(&notice.content.body));
+        notice
     }
 }
 
@@ -107,6 +111,12 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
         .focused(false)
         .always_on_top(true)
         .visible(false)
+        .on_navigation(|url| {
+            matches!(
+                (url.scheme(), url.host_str()),
+                ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+            ) && url.path() == "/notice.html"
+        })
         .build()?;
     #[cfg(windows)]
     window.set_position(position)?;
@@ -188,23 +198,24 @@ pub async fn check_resize(window: &WebviewWindow) -> bool {
 }
 
 #[tauri::command]
-pub fn content(
-    app: AppHandle,
-    window: WebviewWindow,
-) -> Result<(String, String, String, bool, bool), String> {
+pub fn content(app: AppHandle, window: WebviewWindow) -> Result<Content, String> {
     if window.label() != "notice" {
         return Err("Invalid window".into());
     }
     let state = app.state::<State>();
     let queue = state.notices.lock().unwrap();
     let n = queue.items.front().ok_or("Missing notification")?;
-    Ok((
-        n.title.clone(),
-        n.body.clone(),
-        n.label.clone(),
-        n.sticky,
-        n.reply,
-    ))
+    Ok(n.content.clone())
+}
+
+pub fn showing_reply(app: &AppHandle) -> bool {
+    let state = app.state::<State>();
+    let queue = state.notices.lock().unwrap();
+    queue.visible
+        && queue
+            .items
+            .front()
+            .is_some_and(|n| n.content.html.is_some())
 }
 
 #[tauri::command]
@@ -252,4 +263,24 @@ fn advance(app: &AppHandle) {
         }
     }
     resume(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_reply_notices_render_markdown_and_keep_the_original_for_copy() {
+        let body = "**Tokyo** at `17:30`\n\n[Info](https://example.com) <script>bad()</script>";
+        let reply = Notice::reply("T3 replied".into(), body.into(), None);
+        assert_eq!(reply.content.body, body);
+        let html = reply.content.html.unwrap();
+        assert!(html.contains("<strong>Tokyo</strong>"));
+        assert!(html.contains("<code>17:30</code>"));
+        assert!(html.contains("<a href="));
+        assert!(!html.contains("<script>"));
+        let confirmation = Notice::new("Started in Scratch", body, "Open", Action::Open(None));
+        assert_eq!(confirmation.content.body, body);
+        assert!(confirmation.content.html.is_none());
+    }
 }

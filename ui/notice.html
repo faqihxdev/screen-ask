@@ -3,14 +3,16 @@
 <meta charset="utf-8">
 <title>ScreenAsk</title>
 <link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="markdown.css">
 <link rel="stylesheet" href="notice.css">
 <script defer src="common.js"></script>
+<script defer src="markdown.js"></script>
 <script defer src="scrollbar.js"></script>
 <script defer src="notice.js"></script>
 <body>
 <article class="panel" role="status" aria-labelledby="title">
   <header><svg class="brand"><path d="M4 10V6q0-2 2-2h4m4 16h4q2 0 2-2v-4"/><circle cx="12" cy="12" r="2.5"/></svg><strong id="title"></strong></header>
-  <div class="scroll-area"><p id="answer"></p></div>
+  <div class="scroll-area"><div id="answer"></div></div>
   <footer hidden>
     <button id="expand" hidden aria-expanded="false" aria-controls="answer"><svg><path d="m6 15 6-6 6 6"/></svg><span>Expand</span></button>
     <button id="copy" hidden aria-live="polite"><svg><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span>Copy</span></button>

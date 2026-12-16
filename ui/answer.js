@@ -10,23 +10,7 @@ window.refreshAnswer = async () => {
   $("#model").textContent = $("#model").title = model;
   if (reply) {
     $("#title").textContent = reply.title;
-    // Only the native Markdown renderer supplies HTML. The raw reply is for copying.
-    content.innerHTML = reply.html;
-    for (const link of content.querySelectorAll("a")) {
-      const url = link.href;
-      link.removeAttribute("href");
-      link.setAttribute("role","link");
-      link.tabIndex = 0;
-      link.title = url;
-      link.onclick = () => invoke("open_link",{url});
-      link.onkeydown = e => { if (e.key === "Enter" && !e.repeat) link.click(); };
-    }
-    for (const code of content.querySelectorAll("pre > code")) {
-      const copy = document.createElement("button");
-      copy.textContent = "Copy code";
-      copyFeedback(copy,code.textContent);
-      code.before(copy);
-    }
+    renderMarkdown(content,reply.html);
     $("#copy").hidden = false;
     copyFeedback($("#copy"),reply.body);
     $(".scroll-area").hidden = false;
