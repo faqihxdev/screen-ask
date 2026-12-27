@@ -4,6 +4,7 @@ mod answer;
 mod capture;
 mod delivery;
 mod destinations;
+mod glass;
 mod markdown;
 mod menu;
 mod notice;
@@ -49,7 +50,7 @@ fn main() {
             answer::open_link,
             destinations::destinations,
             notice::content,
-            notice::resize_reply,
+            notice::resize,
             notice::resolve,
             #[cfg(feature = "perf")]
             perf::measured

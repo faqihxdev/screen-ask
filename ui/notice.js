@@ -51,13 +51,14 @@
     resetScrollbar();
     schedule();
   }
+  const collapsed = card.offsetHeight + 24;
   expand.onclick = async () => {
     if (expand.disabled) return;
     expand.disabled = true;
     display(!expanded);
-    const height = expanded ? card.offsetHeight + 24 + answer.scrollHeight - answer.clientHeight : 176;
+    const height = expanded ? card.offsetHeight + 24 + answer.scrollHeight - answer.clientHeight : collapsed;
     try {
-      await invoke("resize_reply",{height});
+      await invoke("resize",{height});
     } catch {
       display(false);
       expand.hidden = true;
@@ -84,6 +85,9 @@
   window.addEventListener("blur",schedule);
   window.addEventListener("focus",schedule);
   document.onvisibilitychange = schedule;
+  // The blur behind the card fills the window, so the two must stay the same size.
+  await invoke("resize",{height:collapsed}).catch(() => {});
+  card.style.top = "12px";
   await invoke("reveal", {loaded:true});
   schedule();
 })();

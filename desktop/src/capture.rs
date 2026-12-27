@@ -183,25 +183,18 @@ pub fn open_overlay(app: &AppHandle, monitor: tauri::Monitor, frame: Frame) -> R
 
 #[cfg(windows)]
 fn disable_transitions(window: &WebviewWindow) -> Result<()> {
-    use windows_sys::Win32::Graphics::Dwm::{
-        DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute,
-    };
-    let hwnd = window.hwnd()?.0;
+    use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
     let disabled = 1_i32;
     // DWM animates the entire frozen desktop unless this is set before first show.
-    let status = unsafe {
+    unsafe {
         DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_TRANSITIONS_FORCEDISABLED as u32,
-            std::ptr::from_ref(&disabled).cast(),
+            window.hwnd()?,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            (&raw const disabled).cast(),
             size_of_val(&disabled) as u32,
         )
-    };
-    anyhow::ensure!(
-        status >= 0,
-        "Could not disable capture transitions ({status:#x})"
-    );
-    Ok(())
+    }
+    .context("Could not disable capture transitions")
 }
 
 pub fn active_monitor(app: &AppHandle) -> Result<tauri::Monitor> {
@@ -281,7 +274,7 @@ fn post_buffer(view: tauri::webview::PlatformWebview, rgba: &[u8]) -> Result<()>
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY, ICoreWebView2_17, ICoreWebView2Environment12,
     };
-    use windows_core::{Interface, PCWSTR};
+    use windows::core::{Interface, PCWSTR};
     let environment = view.environment().cast::<ICoreWebView2Environment12>()?;
     // The fresh mapping has exactly rgba.len() bytes and stays private until the copy finishes.
     unsafe {

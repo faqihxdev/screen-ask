@@ -204,6 +204,8 @@ const quickPicker = (() => {
     return {instanceId:current.instance,model:current.id,options:config(current).options};
   }
   function handle(e) {
+    // The open Reasoning menu handles its own keys.
+    if (e.target.matches("option")) return;
     if (e.key === "Escape") {
       e.preventDefault();
       if (!e.repeat) close();

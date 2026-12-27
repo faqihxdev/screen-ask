@@ -5,14 +5,14 @@ circle { fill:white; stroke:none }
 #title { flex:1; overflow:hidden; font-size:15px; font-weight:600; white-space:nowrap; text-overflow:ellipsis }
 .close { position:absolute; right:9px; top:9px }
 .scroll-area { margin-top:4px }
-article:not(.expanded) #answer { color:#ccc; font-size:14px; line-height:20px; padding:0 4px 0 0; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; max-height:40px; overflow:hidden }
+article:not(.expanded) #answer { color:#ffffffd1; font-size:14px; line-height:20px; padding:0 4px 0 0; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; max-height:40px; overflow:hidden }
 article:not(.expanded) #answer :is(h1,h2,h3,h4,h5,h6,p,ul,ol,li,pre,blockquote,table) { margin-block:0; line-height:20px; font-size:14px }
-article:not(.expanded) #answer pre { border:none; background:none }
+article:not(.expanded) #answer :is(pre,table,th,td) { border:none; background:none }
 article:not(.expanded) #answer pre button { display:none }
 article:not(.expanded) #answer pre code { padding:0; white-space:pre-wrap; overflow:hidden }
 article:not(.expanded) #answer table { overflow:hidden }
-article:not(.expanded) #answer :is(th,td) { padding-block:0; line-height:18px; white-space:nowrap; max-width:170px; overflow:hidden; text-overflow:ellipsis }
-footer { display:flex; margin-top:10px; align-items:center; gap:2px }
+article:not(.expanded) #answer :is(th,td) { padding:0 16px 0 0; line-height:20px; white-space:nowrap; max-width:170px; overflow:hidden; text-overflow:ellipsis }
+footer { display:flex; margin-top:auto; padding-top:10px; align-items:center; gap:2px }
 footer button { font-size:13px; border-radius:22px; padding:0 10px; gap:6px }
 footer svg { width:16px; height:16px }
 #expand,#expand[hidden] + #copy { margin-left:-8px }
