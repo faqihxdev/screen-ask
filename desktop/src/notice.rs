@@ -161,11 +161,13 @@ pub async fn resize_reply(window: WebviewWindow, height: u32) -> Result<(), Stri
         position.to_logical::<f64>(scale),
         target.to_logical::<f64>(scale),
     );
-    if h > size.height {
+    // AppKit resizes from the bottom left, so there the position always comes last.
+    let move_first = cfg!(windows) && h > size.height;
+    if move_first {
         window.set_position(pos).map_err(|e| e.to_string())?;
     }
     window.set_size(dimensions).map_err(|e| e.to_string())?;
-    if h <= size.height {
+    if !move_first {
         window.set_position(pos).map_err(|e| e.to_string())?;
     }
     Ok(())

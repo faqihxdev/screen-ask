@@ -168,8 +168,9 @@ pub fn open_overlay(app: &AppHandle, monitor: tauri::Monitor, frame: Frame) -> R
     #[cfg(target_os = "macos")]
     {
         let scale = monitor.scale_factor();
-        window.set_position(monitor.position().to_logical::<f64>(scale))?;
+        // AppKit resizes from the bottom left, so the position has to come last.
         window.set_size(monitor.size().to_logical::<f64>(scale))?;
+        window.set_position(monitor.position().to_logical::<f64>(scale))?;
     }
     let handle = app.clone();
     window.on_window_event(move |event| {

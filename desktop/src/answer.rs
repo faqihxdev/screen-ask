@@ -235,8 +235,8 @@ pub async fn fit_answer(app: AppHandle, window: WebviewWindow, height: u32) -> R
         }
         #[cfg(target_os = "macos")]
         {
-            window.set_position(target.to_logical::<f64>(scale))?;
             window.set_size(size.to_logical::<f64>(scale))?;
+            window.set_position(target.to_logical::<f64>(scale))?;
         }
         Ok(())
     };
