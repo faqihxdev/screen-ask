@@ -1,4 +1,4 @@
-use crate::{State, capture, delivery, is_active, markdown, menu::Controls, notice, worker};
+use crate::{State, capture, delivery, glass, is_active, markdown, menu::Controls, notice, worker};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -177,6 +177,7 @@ fn create(app: &AppHandle, monitor: &Monitor, job: &Arc<Answer>) -> anyhow::Resu
     let window = window.inspect_err(|_| {
         state.answers.lock().unwrap().windows.remove(&job.label);
     })?;
+    glass::apply(&window);
     let handle = app.clone();
     let label = job.label.clone();
     window.on_window_event(move |event| {

@@ -5,7 +5,7 @@ header { cursor:move; min-height:36px }
 circle { fill:white; stroke:none }
 #title,#model { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 #title { flex:none; max-width:76%; font-weight:600 }
-#model { font-size:12px; color:#bcbcbc }
+#model { font-size:12px; color:var(--soft) }
 .close { flex:none; margin-left:auto; margin-right:-6px }
 footer { justify-content:flex-end; margin-top:9px }
 button { font-size:13px; border-radius:20px }
@@ -13,8 +13,8 @@ footer svg { width:16px; height:16px }
 #open { padding:0 14px }
 article:not(.ready) { justify-content:center }
 article:not(.ready) footer { position:absolute; right:55px; margin:0 }
-article:not(.ready) #open { font-size:12px; padding:0 10px; background:#1c1c1c; color:white }
-article:not(.ready) #open:hover { background:#303030 }
+article:not(.ready) #open { font-size:12px; padding:0 10px; background:var(--fill); color:white }
+article:not(.ready) #open:hover { background:var(--hover) }
 article:not(.ready) #model { margin-right:118px }
 article.ready .scroll-area { flex:1 }
 [data-resize] { position:fixed }

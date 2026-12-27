@@ -118,6 +118,7 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
             ) && url.path() == "/notice.html"
         })
         .build()?;
+    crate::glass::apply(&window);
     #[cfg(windows)]
     window.set_position(position)?;
     #[cfg(target_os = "macos")]
@@ -135,7 +136,7 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
 }
 
 #[tauri::command]
-pub async fn resize_reply(window: WebviewWindow, height: u32) -> Result<(), String> {
+pub async fn resize(window: WebviewWindow, height: u32) -> Result<(), String> {
     if window.label() != "notice" {
         return Err("Invalid window".into());
     }
@@ -147,7 +148,7 @@ pub async fn resize_reply(window: WebviewWindow, height: u32) -> Result<(), Stri
     let scale = monitor.scale_factor();
     let size = window.inner_size().map_err(|e| e.to_string())?;
     let margin = (6. * scale).round() as i32;
-    let h = ((height.clamp(176, 560) as f64 * scale).round() as u32)
+    let h = ((height.clamp(80, 560) as f64 * scale).round() as u32)
         .min(work.size.height.saturating_sub(2 * margin as u32));
     let position = PhysicalPosition::new(
         work.position.x + work.size.width as i32 - size.width as i32 - margin,
@@ -179,11 +180,12 @@ pub async fn check_resize(window: &WebviewWindow) -> bool {
         let y = window.inner_position().ok()?.y;
         Some((size.height, y + size.height as i32))
     };
-    let Some((initial, bottom)) = geometry() else {
+    let (Some((initial, bottom)), Ok(scale)) = (geometry(), window.scale_factor()) else {
         return false;
     };
-    for height in [360, 176] {
-        if resize_reply(window.clone(), height).await.is_err() {
+    let collapsed = (f64::from(initial) / scale).round() as u32;
+    for height in [360, collapsed] {
+        if resize(window.clone(), height).await.is_err() {
             return false;
         }
         let Some((actual, edge)) = geometry() else {
@@ -191,7 +193,7 @@ pub async fn check_resize(window: &WebviewWindow) -> bool {
         };
         if edge.abs_diff(bottom) > 2
             || (height == 360 && actual <= initial)
-            || (height == 176 && actual.abs_diff(initial) > 1)
+            || (height == collapsed && actual.abs_diff(initial) > 1)
         {
             return false;
         }
