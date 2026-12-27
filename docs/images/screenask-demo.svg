@@ -5,7 +5,9 @@
     <style>
       text { font-family: 'Segoe UI', -apple-system, system-ui, sans-serif }
       .semibold { font-weight: 600 }
-      .panel { fill: #000; stroke: #595959; filter: url(#shadow) }
+      .panel { fill: #161718; stroke: #fff; stroke-opacity: .14; filter: url(#shadow) }
+      .focus { stroke-opacity: .32 }
+      .pill { fill: #fff; fill-opacity: .08; stroke: #fff; stroke-opacity: .14 }
       .icon { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none }
       .caption { fill: #ededed; font-size: 16px }
       .key { text-anchor: middle; font: 600 14px 'Segoe UI', system-ui, sans-serif }
@@ -123,7 +125,7 @@
             <text x="46" y="31">Area</text>
             <path class="icon" color="white" d="M105 19h18v12h-18zM114 32v3m-4 0h8"/>
             <text x="131" y="31" fill="white">Screen</text>
-            <path d="M195 16v20" stroke="#444"/>
+            <path d="M195 16v20" stroke="#fff" stroke-opacity=".14"/>
           </g>
           <path id="hideClose" class="icon" color="white" d="M213 18l16 16m-10-15q7-1 12 7l-2 3m-15-7-3 4q5 8 14 6M255 20l12 12m0-12-12 12"/>
           <g id="penLabel">
@@ -146,10 +148,10 @@
           <g class="loop" style="--motion:undo">
             <path class="icon" color="white" d="M391 20l-6 6 6 6m-5-6h10q7 0 7 8"/>
           </g>
-          <path d="M417 16v20" stroke="#444"/>
+          <path d="M417 16v20" stroke="#fff" stroke-opacity=".14"/>
           <use href="#hideClose" x="222"/>
           <g class="loop" style="--motion:pen">
-            <rect x="8" y="8" width="82" height="36" rx="12" fill="#151515" stroke="#717171"/>
+            <rect x="8" y="8" width="82" height="36" rx="12" fill="#292a2b" stroke="#fff" stroke-opacity=".44"/>
             <path class="icon" color="white" d="M22 23v-5h5m6 0h5v5m0 6v5h-5m-6 0h-5v-5"/>
             <text x="46" y="31" fill="white">Area</text>
             <rect x="204" y="8" width="72" height="36" rx="12" fill="white"/>
@@ -163,16 +165,16 @@
       </g>
       <g transform="translate(238 294)">
         <g class="loop" style="--motion:prompt">
-          <rect width="484" height="104" rx="22" class="panel"/>
+          <rect width="484" height="104" rx="22" class="panel focus"/>
           <g transform="translate(20 14)" font-size="16">
             <text class="loop" style="--motion:placeholder" opacity="0" y="21" fill="#aaa">Ask T3 about this selection…</text>
             <text clip-path="url(#question)" y="21" fill="white">How long do I have before my 7 pm dinner?</text>
           </g>
-          <rect x="13" y="56" width="118" height="36" rx="18" fill="#141414" stroke="#424242"/>
+          <rect x="13" y="56" width="118" height="36" rx="18" class="pill"/>
           <path class="icon" color="#ddd" d="M26 68h6l2 2h8v10H26ZM107 72l4 4 4-4"/>
           <text x="50" y="79" font-size="14" class="semibold" fill="white">Scratch</text>
-          <rect x="262" y="56" width="164" height="36" rx="18" fill="#141414" stroke="#424242"/>
-          <path d="M393 56v36" stroke="#424242"/>
+          <rect x="262" y="56" width="164" height="36" rx="18" class="pill"/>
+          <path d="M391 64.5v19" stroke="#fff" stroke-opacity=".14"/>
           <path class="icon" color="white" d="M283 66l-8 10h6l-1 6 8-10h-6zM405 72l4 4 4-4"/>
           <text x="295" y="79" font-size="13" class="semibold" fill="white">Quick answer</text>
           <g class="loop" style="--motion:arrow">

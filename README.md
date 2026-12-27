@@ -43,7 +43,7 @@ The window stays open until you dismiss it. **Copy** copies the full Markdown re
 
 ### Overlay states
 
-![ScreenAsk capture tools, Resume, the thread and project picker, and notifications for new threads, follow-ups, and replies.](docs/images/overlay-states.png)
+![ScreenAsk capture tools, Resume, Quick answer, the thread and project picker, and notifications for new threads, follow-ups, and replies.](docs/images/overlay-states.png)
 
 ## Setup
 

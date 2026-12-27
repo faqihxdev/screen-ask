@@ -23,8 +23,12 @@ url = "2"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"
-windows-core = "0.62.2"
-windows-sys = { version = "0.61", features = ["Win32_Graphics_Dwm"] }
+windows = { version = "0.62.2", features = ["System","UI_Composition_Desktop","Win32_Graphics_Dwm","Win32_System_WinRT_Composition"] }
+windows-numerics = "0.3.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAppearance","NSGraphics","NSResponder","NSView","NSVisualEffectView","objc2-quartz-core"] }
 
 [build-dependencies]
 tauri-build = "2"

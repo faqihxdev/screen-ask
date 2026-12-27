@@ -3378,6 +3378,8 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "capture-core",
+ "objc2",
+ "objc2-app-kit",
  "pulldown-cmark",
  "serde",
  "serde_json",
@@ -3390,8 +3392,8 @@ dependencies = [
  "url",
  "uuid",
  "webview2-com",
- "windows-core",
- "windows-sys 0.61.2",
+ "windows",
+ "windows-numerics",
  "xcap",
 ]
 
