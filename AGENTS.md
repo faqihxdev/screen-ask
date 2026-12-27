@@ -1,2 +1,37 @@
-2026-12-13
-Run `pwsh -File ./check.ps1` before committing. Enable the hook with `git config core.hooksPath .githooks`.
+# ScreenAsk
+
+A Windows tray and macOS menu bar app that asks T3 Code about part of the screen. The owner's own app, in daily use.
+
+## Run
+
+Needs stable Rust, Node.js, PowerShell 7 and WebView2. Build with `cargo build --locked --release`.
+
+- Never start a build without `--check-ui` while the installed ScreenAsk is running. The app is single-instance, so the second launch makes the owner's copy start a capture.
+- Stay off the owner's installed copy, its stored T3 credential and real T3 threads. `cargo run --release --example synthetic -- --live` creates a real thread, so ask first.
+
+## Check
+
+`pwsh -File ./check.ps1` runs every check. Turn on the commit hook with `git config core.hooksPath .githooks`.
+
+- Faster while iterating: `cargo test --locked --release -p capture-core` or `-p t3-client`.
+- Performance: [perf/README.md](perf/README.md), with baselines beside it.
+
+## Prove
+
+- `target/release/screenask --check-ui` drives hidden capture, notification and Quick answer windows with generated pixels. It exits 0 when they pass.
+- A visible change needs a look at both kinds of surface. The capture overlay blurs its own page. The notification and Quick answer windows blur the live desktop through [glass.rs](desktop/src/glass.rs), which a browser cannot show. No scripted way to open them exists yet.
+- Core flows: capture, select, ask, reply notification, Quick answer, Resume.
+- Window code differs per system, so run `--check-ui` on the Mac too when it changes.
+
+## Ship
+
+Pull request into `main`, squash-merged once the `Check` workflow passes on Windows and macOS. Not released.
+
+- Install: quit ScreenAsk from the tray or menu bar, then run `pwsh -File ./install.ps1` or `bash desktop/install-mac.sh`.
+- Live check: ScreenAsk starts in the tray or menu bar.
+- Roll back: check out the earlier commit and install it.
+- Watch: nothing. The app keeps no logs and sends no telemetry.
+
+## Exceptions
+
+None.
