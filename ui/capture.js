@@ -358,6 +358,11 @@ surface.onlostpointercapture = e => {
 };
 document.onkeydown = e => {
   if (e.isComposing || e.keyCode === 229) return;
+  // The open Reasoning menu handles its own keys.
+  if (e.target.matches("option")) {
+    if (e.ctrlKey || e.metaKey) e.preventDefault();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="r") {
     e.preventDefault();
     if (quickPicker.visible()) quickPicker.close();

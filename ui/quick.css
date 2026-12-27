@@ -28,7 +28,7 @@ form footer { gap:7px }
   #effort::picker(select) { position-area:self-block-end span-self-inline-start; position-try-fallbacks:self-block-start span-self-inline-start; margin:5px 0; padding:5px; border:1px solid var(--line); border-radius:17px; background:var(--glass); backdrop-filter:var(--blur); box-shadow:var(--shadow); color:white }
   #effort option { min-height:34px; padding:0 9px 0 10px; gap:16px; border-radius:12px; background:none; outline:none }
   #effort option:hover { background:var(--fill) }
-  #effort option:focus { background:var(--hover) }
+  #effort option:focus { background:var(--hover); outline:1px solid #ffffff70; outline-offset:-1px }
   #effort option::checkmark { order:1; margin-left:auto; line-height:0; content:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='m4 12 5 5L20 6'/></svg>") }
 }
 @media(forced-colors:active) { #effort { appearance:auto; background-image:none } }

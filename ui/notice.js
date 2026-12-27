@@ -60,9 +60,11 @@
     try {
       await invoke("resize",{height});
     } catch {
-      display(false);
-      expand.hidden = true;
-      answer.title = body;
+      display(!expanded);
+      if (!expanded) {
+        expand.hidden = true;
+        answer.title = body;
+      }
     } finally {
       expand.disabled = false;
       if (expanded) answer.focus();
