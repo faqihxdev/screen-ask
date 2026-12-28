@@ -5,6 +5,7 @@ mod capture;
 mod delivery;
 mod destinations;
 mod glass;
+mod icon;
 mod markdown;
 mod menu;
 mod notice;
