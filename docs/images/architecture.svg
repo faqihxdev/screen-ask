@@ -45,13 +45,13 @@
   <text x="51" y="394">Preview, open, or retry</text>
   <rect x="411" y="104" width="258" height="181" rx="12" fill="#202020" stroke="#727272" stroke-width="1.5"/>
   <g transform="translate(433 130)">
-    <path fill="#00c950" d="M1.464 1.464A5 5 0 0 0 0 5V13a2 2 0 0 0 4 0V5A1 1 0 0 1 4.293 4.293L4.418 4.168L1.589 1.489Z"/>
-    <path fill="#05df72" d="M1.464 1.464A5 5 0 0 1 5 0H13a2 2 0 0 1 0 4H5A1 1 0 0 0 4.293 4.293Z"/>
+    <path fill="#fdc700" d="M1.464 1.464A5 5 0 0 0 0 5V11a2 2 0 0 0 4 0V5A1 1 0 0 1 4.293 4.293L4.418 4.168L1.589 1.489Z"/>
+    <path fill="#ffdf20" d="M1.464 1.464A5 5 0 0 1 5 0H11a2 2 0 0 1 0 4H5A1 1 0 0 0 4.293 4.293Z"/>
     <g transform="rotate(180 10 10)">
-      <path fill="#00a63e" d="M1.464 1.464A5 5 0 0 0 0 5V13a2 2 0 0 0 4 0V5A1 1 0 0 1 4.293 4.293L4.418 4.168L1.589 1.489Z"/>
-      <path fill="#008236" d="M1.464 1.464A5 5 0 0 1 5 0H13a2 2 0 0 1 0 4H5A1 1 0 0 0 4.293 4.293Z"/>
+      <path fill="#f0b100" d="M1.464 1.464A5 5 0 0 0 0 5V11a2 2 0 0 0 4 0V5A1 1 0 0 1 4.293 4.293L4.418 4.168L1.589 1.489Z"/>
+      <path fill="#d08700" d="M1.464 1.464A5 5 0 0 1 5 0H11a2 2 0 0 1 0 4H5A1 1 0 0 0 4.293 4.293Z"/>
     </g>
-    <circle cx="10" cy="10" r="3.333" fill="#05df72"/>
+    <circle cx="10" cy="10" r="3.333" fill="#ffdf20"/>
   </g>
   <text class="name" x="463" y="147">ScreenAsk</text>
   <text x="433" y="178">Rust desktop app · Tauri 2</text>

@@ -21,5 +21,7 @@ cp target/release/screenask "$bundle/MacOS/ScreenAsk"
 codesign --force --sign - target/ScreenAsk.app
 codesign --verify --strict target/ScreenAsk.app
 ditto target/ScreenAsk.app "$app"
+# Without a new date on the app itself, macOS keeps showing the old icon.
+touch "$app"
 codesign --verify --strict "$app"
 open -g "$app"
