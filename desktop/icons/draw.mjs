@@ -9,13 +9,13 @@ const LIGHT = ["#00c950", "#00a63e", "#008236", "#016630"]; // one step darker, 
 const TINTED = ["#000000", "#000000db", "#000000a8", "#00000080"]; // macOS picks the colour
 const TILE = "#171717"; // the panels' own black
 
-// Lengths round to whole pixels, so straight edges are sharp at every size.
+// Lengths round to whole pixels, so straight edges are sharp at every size. The dot has none.
 const shape = (size) => ({
   size,
   stroke: Math.round((size * 10) / 48),
   corner: Math.round((size * 13) / 48),
   arm: Math.round((size * 36) / 48),
-  dot: Math.round((size * 8) / 48),
+  dot: (size * 8) / 48,
   middle: size / 2,
 });
 
@@ -131,11 +131,10 @@ function ico(sizes, shades) {
 }
 
 function svg(size, [top, left, right, bottom]) {
-  const { stroke, corner, arm, middle } = shape(size);
+  const { stroke, corner, arm, dot, middle } = shape(size);
   const n = (v) => +v.toFixed(3);
   const tip = stroke / 2;
   const inner = corner - stroke;
-  const dot = n((size * 8) / 48); // It has no straight edges to keep sharp, so it isn't rounded.
   // The cut runs along the diagonal. The side arm reaches just under the other to hide the seam.
   const a = n(corner * (1 - Math.SQRT1_2));
   const b = n(corner - inner * Math.SQRT1_2);
@@ -153,7 +152,7 @@ function svg(size, [top, left, right, bottom]) {
     <path fill="${right}" d="${down}"/>
     <path fill="${bottom}" d="${across}"/>
   </g>
-  <circle cx="${middle}" cy="${middle}" r="${dot}" fill="${top}"/>
+  <circle cx="${middle}" cy="${middle}" r="${n(dot)}" fill="${top}"/>
 </svg>
 `;
 }

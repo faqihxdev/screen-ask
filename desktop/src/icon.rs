@@ -4,6 +4,7 @@ pub use platform::{current, follow};
 
 #[cfg(windows)]
 mod platform {
+    use std::sync::{LazyLock, OnceLock};
     use tauri::{
         AppHandle, Result,
         image::Image,
@@ -18,8 +19,8 @@ mod platform {
                 HiDpi::{GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi},
                 Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
                 WindowsAndMessaging::{
-                    FindWindowW, KillTimer, SM_CXSMICON, SetTimer, WM_NCDESTROY, WM_SETTINGCHANGE,
-                    WM_TIMER,
+                    FindWindowW, KillTimer, RegisterWindowMessageW, SM_CXSMICON, SetTimer,
+                    WM_NCDESTROY, WM_SETTINGCHANGE, WM_TIMER,
                 },
             },
         },
@@ -29,6 +30,11 @@ mod platform {
     /// icons/light.ico, which build.rs adds after the app's own icon.
     const LIGHT: u16 = DARK + 1;
     const REDRAW: usize = 1;
+    /// The taskbar sends this when it starts and when the main display's scale changes.
+    static TASKBAR_CREATED: LazyLock<u32> =
+        LazyLock::new(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) });
+    /// Keeping the tray itself would stop Tauri from removing its icon on quitting.
+    static TRAY: OnceLock<(AppHandle, TrayIconId)> = OnceLock::new();
 
     pub fn current() -> Result<Image<'static>> {
         let mut light = 0_u32;
@@ -44,9 +50,11 @@ mod platform {
                 Some((&raw mut light).cast()),
                 Some(&raw mut length),
             );
-            let dpi = match FindWindowW(w!("Shell_TrayWnd"), None) {
-                Ok(taskbar) => GetDpiForWindow(taskbar),
-                Err(_) => GetDpiForSystem(),
+            let taskbar = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
+            let dpi = match GetDpiForWindow(taskbar) {
+                // There is no taskbar yet.
+                0 => GetDpiForSystem(),
+                dpi => dpi,
             };
             GetSystemMetricsForDpi(SM_CXSMICON, dpi) as u32
         };
@@ -56,11 +64,9 @@ mod platform {
     /// Redraws the icon when the taskbar's colour or scale changes. Best effort: without it, the
     /// next start picks the right one.
     pub fn follow(tray: &TrayIcon) {
-        // Keeping the tray itself would stop Tauri from removing its icon on quitting.
-        let owner = Box::new((tray.app_handle().clone(), tray.id().clone()));
-        let owner = Box::into_raw(owner) as usize;
-        let _ = tray.with_inner_tray_icon(move |tray| unsafe {
-            SetWindowSubclass(HWND(tray.window_handle()), Some(on_message), 0, owner)
+        let _ = TRAY.set((tray.app_handle().clone(), tray.id().clone()));
+        let _ = tray.with_inner_tray_icon(|tray| unsafe {
+            SetWindowSubclass(HWND(tray.window_handle()), Some(on_message), 0, 0)
         });
     }
 
@@ -70,18 +76,17 @@ mod platform {
         wparam: WPARAM,
         lparam: LPARAM,
         _: usize,
-        owner: usize,
+        _: usize,
     ) -> LRESULT {
         match message {
             // One change can bring several of these, and the taskbar may change after the first.
             // Restarting the timer leaves a single redraw, half a second after the last.
-            WM_SETTINGCHANGE => unsafe {
+            _ if message == WM_SETTINGCHANGE || message == *TASKBAR_CREATED => unsafe {
                 SetTimer(Some(window), REDRAW, 500, None);
             },
             WM_TIMER if wparam.0 == REDRAW => {
                 let _ = unsafe { KillTimer(Some(window), REDRAW) };
-                let (app, id) = unsafe { &*(owner as *const (AppHandle, TrayIconId)) };
-                if let Some(tray) = app.tray_by_id(id) {
+                if let Some(tray) = TRAY.get().and_then(|(app, id)| app.tray_by_id(id)) {
                     let _ = current().and_then(|icon| tray.set_icon(Some(icon)));
                 }
             }

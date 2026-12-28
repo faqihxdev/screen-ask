@@ -44,11 +44,16 @@
   <text class="name" x="51" y="367">Notifications</text>
   <text x="51" y="394">Preview, open, or retry</text>
   <rect x="411" y="104" width="258" height="181" rx="12" fill="#202020" stroke="#727272" stroke-width="1.5"/>
-  <g transform="translate(434 130)" fill="none" stroke="white" stroke-linecap="round" stroke-width="3">
-    <path d="M0 7V3Q0 0 3 0H7M12 19H16Q19 19 19 16V12"/>
-    <circle cx="9.5" cy="9.5" r="1.5" fill="white"/>
+  <g transform="translate(433 130)">
+    <path fill="#00c950" d="M1.464 1.464A5 5 0 0 0 0 5V13a2 2 0 0 0 4 0V5A1 1 0 0 1 4.293 4.293L4.418 4.168L1.589 1.489Z"/>
+    <path fill="#05df72" d="M1.464 1.464A5 5 0 0 1 5 0H13a2 2 0 0 1 0 4H5A1 1 0 0 0 4.293 4.293Z"/>
+    <g transform="rotate(180 10 10)">
+      <path fill="#00a63e" d="M1.464 1.464A5 5 0 0 0 0 5V13a2 2 0 0 0 4 0V5A1 1 0 0 1 4.293 4.293L4.418 4.168L1.589 1.489Z"/>
+      <path fill="#008236" d="M1.464 1.464A5 5 0 0 1 5 0H13a2 2 0 0 1 0 4H5A1 1 0 0 0 4.293 4.293Z"/>
+    </g>
+    <circle cx="10" cy="10" r="3.333" fill="#05df72"/>
   </g>
-  <text class="name" x="466" y="147">ScreenAsk</text>
+  <text class="name" x="463" y="147">ScreenAsk</text>
   <text x="433" y="178">Rust desktop app · Tauri 2</text>
   <path d="M433 196H647" stroke="#454545"/>
   <text x="433" y="224">Capture one display</text>
