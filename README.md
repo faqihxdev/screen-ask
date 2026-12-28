@@ -113,7 +113,7 @@ git config core.hooksPath .githooks
 pwsh -File ./check.ps1
 ```
 
-The [check script](check.ps1) requires PowerShell 7 and Node.js on both platforms. It checks crate dependencies, JavaScript syntax, formatting, and Clippy, then runs the Rust tests, builds the release binary, and exercises both webviews with synthetic data. CI runs the same checks on Windows and macOS.
+The [check script](check.ps1) requires PowerShell 7 and Node.js on both platforms. It checks crate dependencies, JavaScript syntax, formatting, and Clippy, then runs the Rust tests, builds the release binary, and exercises both webviews with synthetic data. CI runs the same checks on macOS for pull requests and on Windows for `main`.
 
 | Command | What it verifies |
 | --- | --- |
