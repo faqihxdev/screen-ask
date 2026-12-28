@@ -18,6 +18,7 @@ button:focus-visible { outline:2px solid white; outline-offset:1px }
 button[aria-pressed=true],button[aria-pressed=true]:hover,button.primary { background:white; color:black }
 button.primary:hover { background:#dedede }
 svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none }
+.brand { width:20px; height:20px; pointer-events:none }
 .close { padding:0; border-radius:50%; color:#ffffffcc }
 .close svg { width:18px; height:18px }
 .scroll-area { position:relative; display:flex; flex-direction:column; min-height:0 }
