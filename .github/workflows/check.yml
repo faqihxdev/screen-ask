@@ -1,5 +1,8 @@
 name: Check
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -13,5 +16,6 @@ jobs:
       - run: rustup update stable
       - run: rustup default stable
       - run: rustup component add clippy rustfmt
+      - uses: Swatinem/rust-cache@v2
       - shell: pwsh
         run: ./check.ps1
