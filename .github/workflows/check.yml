@@ -2,14 +2,21 @@ name: Check
 on:
   push:
     branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**/*.md', 'docs/**']
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     strategy:
       matrix:
-        os: [windows-latest, macos-latest]
+        # The commit hook covers Windows before a merge. A manual run checks both systems.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-latest"]' || github.event_name == 'push' && '["windows-latest"]' || '["windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
