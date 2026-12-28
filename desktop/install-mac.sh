@@ -11,17 +11,17 @@ if pgrep -x ScreenAsk >/dev/null; then
 fi
 bundle="target/ScreenAsk.app/Contents"
 icons=target/ScreenAsk.iconset
+rm -rf "$icons"
 mkdir -p "$bundle/MacOS" "$bundle/Resources" "$icons" "$HOME/Applications"
-for size in 16 32 128 256 512; do
-  sips -z "$size" "$size" desktop/icons/master.png --out "$icons/icon_${size}x${size}.png" >/dev/null
-  double=$((size * 2))
-  sips -z "$double" "$double" desktop/icons/master.png --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
-done
+# macOS 26 rings ready-made small images in pale grey. It scales this one down cleanly.
+cp desktop/icons/mac.png "$icons/icon_512x512@2x.png"
 iconutil -c icns "$icons" -o "$bundle/Resources/ScreenAsk.icns"
 cp desktop/Info.plist "$bundle/"
 cp target/release/screenask "$bundle/MacOS/ScreenAsk"
 codesign --force --sign - target/ScreenAsk.app
 codesign --verify --strict target/ScreenAsk.app
 ditto target/ScreenAsk.app "$app"
+# Without a new date on the app itself, macOS keeps showing the old icon.
+touch "$app"
 codesign --verify --strict "$app"
 open -g "$app"

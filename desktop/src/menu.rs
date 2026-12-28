@@ -1,4 +1,4 @@
-use crate::{State, capture, delivery, notice, worker};
+use crate::{State, capture, delivery, icon, notice, worker};
 use anyhow::Result;
 use tauri::{
     AppHandle, Manager, Wry,
@@ -97,11 +97,6 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         last_answer,
         login,
     });
-    let icon = if cfg!(windows) {
-        app.default_window_icon().unwrap().clone()
-    } else {
-        tauri::image::Image::from_bytes(include_bytes!("../icons/template.png"))?
-    };
     let mut tooltip = if cfg!(windows) {
         "ScreenAsk\nClick to capture".to_string()
     } else {
@@ -111,7 +106,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         tooltip.push_str(&format!(" ({SHORTCUT})"));
     }
     let tray = TrayIconBuilder::new()
-        .icon_templated(icon)
+        .icon_templated(icon::current()?)
         .tooltip(tooltip)
         .menu(&menu)
         .show_menu_on_left_click(cfg!(target_os = "macos"))
@@ -173,6 +168,6 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
             capture::start(tray.app_handle())
         }
     });
-    tray.build(app)?;
+    icon::follow(&tray.build(app)?);
     Ok(())
 }
