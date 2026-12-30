@@ -6,8 +6,6 @@
 <key>CFBundleIdentifier</key><string>dev.faqihx.screenask</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>ScreenAsk</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>2.0.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSScreenCaptureUsageDescription</key><string>Freeze the display under your pointer so you can select an area to send to T3 Code.</string>

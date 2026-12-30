@@ -131,6 +131,16 @@ function ico(sizes, shades) {
   return Buffer.concat([header, ...frames]);
 }
 
+// One large frame: macOS 26 rings ready-made small ones in pale grey, and scales this one down cleanly.
+function icns(frame) {
+  const block = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(8 + data.length);
+    return Buffer.concat([Buffer.from(type), length, data]);
+  };
+  return block("icns", block("ic10", frame));
+}
+
 function svg(size, [top, left, right, bottom]) {
   const { stroke, corner, arm, dot, middle } = shape(size);
   const n = (v) => +v.toFixed(3);
@@ -179,7 +189,7 @@ save("icon.ico", ico([...tray, 64, 72, 80, 96, 256], DARK));
 save("light.ico", ico(tray, LIGHT));
 save("icon.png", png(128, draw(128, DARK)));
 // macOS 26 puts any app icon without a tile on pale grey, where these greens are weakest.
-save("mac.png", png(1024, draw(640, DARK, { margin: 192, tile: TILE })));
+save("ScreenAsk.icns", icns(png(1024, draw(640, DARK, { margin: 192, tile: TILE }))));
 save("template.png", png(36, draw(32, TINTED, { margin: 2 })));
 save("logo.svg", svg(48, DARK));
 save("../../ui/logo.svg", svg(20, NEUTRAL));

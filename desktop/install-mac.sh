@@ -10,13 +10,13 @@ if pgrep -x ScreenAsk >/dev/null; then
   exit 1
 fi
 bundle="target/ScreenAsk.app/Contents"
-icons=target/ScreenAsk.iconset
-rm -rf "$icons"
-mkdir -p "$bundle/MacOS" "$bundle/Resources" "$icons" "$HOME/Applications"
-# macOS 26 rings ready-made small images in pale grey. It scales this one down cleanly.
-cp desktop/icons/mac.png "$icons/icon_512x512@2x.png"
-iconutil -c icns "$icons" -o "$bundle/Resources/ScreenAsk.icns"
+mkdir -p "$bundle/MacOS" "$bundle/Resources" "$HOME/Applications"
+cp desktop/icons/ScreenAsk.icns "$bundle/Resources/"
 cp desktop/Info.plist "$bundle/"
+version=$(cargo pkgid -p screenask)
+for key in CFBundleVersion CFBundleShortVersionString; do
+  plutil -replace "$key" -string "${version##*[@#]}" "$bundle/Info.plist"
+done
 cp target/release/screenask "$bundle/MacOS/ScreenAsk"
 codesign --force --sign - target/ScreenAsk.app
 codesign --verify --strict target/ScreenAsk.app

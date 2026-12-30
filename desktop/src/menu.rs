@@ -1,4 +1,4 @@
-use crate::{State, capture, delivery, icon, notice, settings, worker};
+use crate::{State, capture, delivery, icon, notice, settings, update, worker};
 use anyhow::Result;
 use tauri::{
     AppHandle, Manager, Wry,
@@ -14,6 +14,7 @@ pub struct Controls {
     pub connect: MenuItem<Wry>,
     pub last_answer: MenuItem<Wry>,
     pub open: MenuItem<Wry>,
+    pub update: MenuItem<Wry>,
     login: CheckMenuItem<Wry>,
 }
 
@@ -84,6 +85,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         sign_in(app, None).unwrap_or(false),
         None::<&str>,
     )?;
+    let update = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit ScreenAsk", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let end = PredefinedMenuItem::separator(app)?;
@@ -96,6 +98,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
             &review,
             &sep,
             &settings,
+            &update,
             &connect,
             &login,
             &end,
@@ -108,6 +111,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         connect,
         open,
         last_answer,
+        update,
         login,
     });
     let mut tooltip = if cfg!(windows) {
@@ -163,6 +167,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 }
                 settings::refresh(app);
             }
+            "update" => worker(app, |app| update::run(&app)),
             "quit" => app.exit(0),
             _ => (),
         });

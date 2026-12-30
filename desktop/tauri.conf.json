@@ -1,7 +1,14 @@
 {
-  "productName":"ScreenAsk","version":"2.0.0","identifier":"dev.faqihx.screenask",
+  "productName":"ScreenAsk","mainBinaryName":"ScreenAsk","identifier":"dev.faqihx.screenask",
   "build":{"frontendDist":"../ui"},
   "app":{"windows":[],"macOSPrivateApi":true,"withGlobalTauri":true,
     "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:"}},
-  "bundle":{"icon":["icons/icon.ico","icons/icon.png"]}
+  "bundle":{"active":true,"targets":["nsis","app","dmg"],"createUpdaterArtifacts":true,
+    "icon":["icons/icon.ico","icons/icon.png","icons/ScreenAsk.icns"],
+    "windows":{"nsis":{"installerIcon":"icons/icon.ico","installerHooks":"installer.nsh"}},
+    "macOS":{"signingIdentity":"-"}},
+  "plugins":{"updater":{
+    "endpoints":["https://github.com/faqihxdev/screenask/releases/latest/download/latest.json"],
+    "pubkey":"dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVFMDRCNDBGNjlDQ0M4M0IKUldRN3lNeHBEN1FFN2pxWlJRQ2V2YlZOMDMvc1BoajRCRU8vckN0cFlxVENEVEtkT2dUSFc5Q3EK",
+    "requireSignedVersion":true}}
 }

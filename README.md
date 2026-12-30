@@ -11,6 +11,15 @@ Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to
   <img src="docs/images/screenask-demo.svg" alt="ScreenAsk demo. A traveller selects a flight itinerary, circles the 17:30 arrival, and asks how long they have before a 7 pm dinner. T3 replies that they have 90 minutes.">
 </picture>
 
+## Install
+
+- **Windows:** [Download the installer](https://github.com/faqihxdev/screenask/releases/latest/download/ScreenAsk-Windows-x64-setup.exe) and run it. If SmartScreen appears, choose **More info**, then **Run anyway**.
+- **macOS:** [Download the disk image](https://github.com/faqihxdev/screenask/releases/latest/download/ScreenAsk-macOS-universal.dmg) and drag ScreenAsk to Applications. If macOS blocks it, choose **Open Anyway** in **System Settings > Privacy & Security**.
+
+Your system warns you because the downloads have no paid Microsoft or Apple certificate. ScreenAsk checks for updates daily and asks before it restarts.
+
+Settings opens the first time. Turn on the tools you use there, or [let your agent set it up](#use-it-with-your-agent).
+
 ## Use it with your agent
 
 Paste this into Claude Code, Codex, Antigravity, Cursor or T3 Code:
@@ -66,7 +75,7 @@ The window stays open until you dismiss it. **Copy** copies the full Markdown re
 
 ![ScreenAsk capture tools, Resume, Quick answer, the thread and project picker, and notifications for new threads, follow-ups, and replies.](docs/images/overlay-states.png)
 
-## Setup
+## Build from source
 
 Install stable Rust and the native build tools for your platform. Open the T3 Code desktop app once to install its local CLI, and choose a model that accepts images. Quit ScreenAsk before installing an update. Run the commands below from the repository root.
 
@@ -88,19 +97,19 @@ Install the Xcode Command Line Tools, then run the installer.
 bash desktop/install-mac.sh
 ```
 
-The script installs and launches `~/Applications/ScreenAsk.app`. Allow **Screen Recording** on first capture and reopen ScreenAsk if prompted. The local build uses an ad hoc signature, so macOS may ask for permission again after an update.
+The script installs and launches `~/Applications/ScreenAsk.app`. Allow **Screen Recording** on first capture and reopen ScreenAsk if prompted. The local build uses an ad hoc signature, so macOS may ask for permission again after an update. Downloaded releases keep it.
 
-### Settings
+## Settings
 
 ScreenAsk opens Settings the first time it starts. Turn on the tools you use, or choose **Set up with your agent** and paste the prompt to your coding agent. **Settings…** in the tray or menu bar opens it again. Changes save to a [settings file](docs/tools.md) as you make them.
 
-### Connect to T3 Code
+## Connect to T3 Code
 
 Turn on **T3 Code** in Settings and choose **Connect**. ScreenAsk requests **Full access** for the connection. A project running in Full access mode can execute commands and change files without further approval. Check the project's settings before sending a task.
 
 Use **Refresh projects** to reload projects and threads immediately. The same menu lets you open the latest thread, enable **Start at sign-in**, or choose **Show notification** to reach its buttons by keyboard.
 
-### Shortcuts
+## Shortcuts
 
 | Keys | Action |
 | --- | --- |
@@ -125,6 +134,7 @@ Use **Refresh projects** to reload projects and threads immediately. The same me
 - **Destinations.** ScreenAsk refreshes project and thread metadata in the background. It saves only the last successful thread ID and last named project ID locally for the picker. Titles stay in memory.
 - **Connection.** ScreenAsk pairs through the T3 CLI and stores the credential with Windows DPAPI or the macOS login Keychain. It requests `orchestration:read`, `orchestration:operate`, `settings:write`, and `source-control:write`. Revoke access in T3 Code under **Sharing & access**.
 - **Quick answers.** Model preferences are stored locally. ScreenAsk keeps the latest answer in memory until you quit. Settled conversations remain in T3. Answer windows hide during capture. Markdown images do not load remote content. Web links open only when selected.
+- **Updates.** Once a day, ScreenAsk asks GitHub for the latest version and downloads it when it is newer. It installs only when you choose **Restart**.
 - **Notifications.** Previews can show your prompt and the answer. A failed submission stays in memory until you retry, dismiss it, or quit. Quitting stops reply checks and leaves launched threads running.
 
 ## Windows performance
