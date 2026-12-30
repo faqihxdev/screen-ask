@@ -33,6 +33,7 @@ pub fn refresh(app: &AppHandle, interactive: bool) {
         } else {
             let _ = controls.connect.set_enabled(false);
             let _ = controls.connect.set_text("Connecting…");
+            settings::refresh(&app);
             match Client::open(pair).and_then(|mut c| destinations::load(&app, &mut c)) {
                 Ok(()) => {
                     state.reconnect.store(false, Relaxed);

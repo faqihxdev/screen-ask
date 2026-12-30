@@ -75,7 +75,7 @@ async function render(view) {
     line.textContent = line.hidden ? "" : view.problem.text;
   }
   $("#file").textContent = readable ? "Edit settings file" : "Fix settings file";
-  if (focused) document.getElementById(focused)?.focus();
+  if (focused) (document.getElementById(focused) ?? (focused.startsWith("remove-") ? $("#add") : null))?.focus();
   await invoke("fit_settings",{height:card.offsetHeight + content.scrollHeight - content.clientHeight + 24});
 }
 
