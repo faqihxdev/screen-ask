@@ -161,7 +161,8 @@ fn rows(settings: &Settings, on: &[String], installed: &[String]) -> Vec<Tool> {
     };
     let entry = |id: &str| settings.tools.get(id);
     let named = |id: &str| entry(id).and_then(|t| t.name.clone());
-    let commanded = |id: &str| entry(id).is_some_and(|t| t.new.is_some());
+    let commanded =
+        |id: &str| entry(id).is_some_and(|t| t.new.as_ref().is_some_and(|args| !args.is_empty()));
     let mut rows = Vec::new();
     for (id, name, _) in BUILT_IN {
         let missing = !commanded(id) && !installed.iter().any(|t| t == id);
