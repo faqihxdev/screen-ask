@@ -43,9 +43,9 @@ T3 Code uses the skills of the agent it runs.
 
 ## Architecture
 
-The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. When you start a capture, `xcap` reads one frame from the monitor under your pointer. The [capture overlay](ui/) displays that frame and sends the crop coordinates, pen strokes, prompt, and chosen destination back to Rust.
+The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. When you start a capture, `xcap` reads one frame from the monitor under your pointer. The [capture overlay](ui/) displays that frame and sends the crop coordinates, pen strokes, prompt, and chosen tool and destination back to Rust.
 
-[capture-core](capture-core/src/lib.rs) validates the crop, draws the strokes, replaces redacted pixels with opaque black, and encodes a PNG. The toolbar, prompt, and dimming stay out of the image. [t3-client](t3-client/src/) uploads the PNG to T3 Code over the local loopback connection, starts or continues a thread, and checks the run for a reply. The desktop app creates the capture and notification windows on demand.
+[capture-core](capture-core/src/lib.rs) validates the crop, draws the strokes, replaces redacted pixels with opaque black, and encodes a PNG. The toolbar, prompt, and dimming stay out of the image. [t3-client](t3-client/src/) uploads the PNG to T3 Code over the local loopback connection, starts or continues a thread, and checks the run for a reply. [agent-tools](agent-tools/src/) runs Claude Code, Codex, Antigravity or your own command with the PNG and reads its reply. The desktop app creates the capture and notification windows on demand.
 
 ![ScreenAsk architecture. The desktop app coordinates the shortcut, overlay, and notifications. It passes the frozen frame and selection to capture-core, then sends the resulting PNG and prompt through t3-client to local T3 Code.](docs/images/architecture.svg)
 
@@ -59,6 +59,7 @@ The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. Wh
 | Voice or keyboard | The prompt takes focus after selection. With Dictate running, hold **Caps Lock** to speak and release it to paste the transcript. |
 | Quick answer | Read a Markdown answer in a floating window. Move it by the header, resize it by the edges or copy an individual code block. Reply in the box below it to ask more, or continue with **Open in T3**. |
 | Follow-ups | After your first successful send, **Resume** or **Ctrl + R** (**Command + R** on macOS) selects the last thread you used through ScreenAsk. Review the destination, then press **Enter** to send. |
+| Tools | With more than one tool on, the first button in the card picks who gets the capture. ScreenAsk remembers the last one. Command tools offer your folders, their recent sessions and Quick answers. See [docs/tools.md](docs/tools.md). |
 | Projects and threads | Click **Scratch** to see recent T3 threads. Search with partial words in any order. For example, `tok bri` finds “Tokyo itinerary” in “Brief”. Choose a project for a new thread, or use the chevron to browse its threads. Going back restores your search and position. |
 | Background replies | A notification confirms delivery. Another previews the formatted reply or tells you when T3 needs input. Type in its reply box to continue the same thread without leaving what you are doing. **Expand** keeps a long reply open for reading, **Copy** copies the complete Markdown, and **Open** continues in T3 Code. |
 | Delivery recovery | **Retry** keeps the image and prompt. If T3 doesn't confirm a follow-up, choose **Check thread** to see whether it arrived before sending it again. |
@@ -119,18 +120,19 @@ Use **Refresh projects** to reload projects and threads immediately. The same me
 | R | Reuse the last submitted area before making a selection |
 | F2 | Hide or restore the controls to draw underneath them |
 | Ctrl + Z / Command + Z | Undo a pen stroke, redaction, or text edit |
+| Ctrl + T / Command + T | Choose the tool while composing a question |
 | Ctrl + K / Command + K | Search projects and threads while composing a question |
 | Ctrl + R / Command + R | Select the last ScreenAsk thread while composing a question |
 | ↑ / ↓, then Enter | Choose a destination and return to the prompt |
 | → on a project | Browse its threads. Press Esc to return to all destinations. |
 | Shift + Enter | Insert a line break in the prompt or a reply |
 | Ctrl + Enter / Command + Enter | Ask a one-off question in Scratch using the Quick answer model |
-| Enter | Send the question and selection to T3 Code |
+| Enter | Send the question and selection |
 | Esc | Cancel a drag, close the picker, restore controls, leave a drawing tool or the reply box, or collapse an expanded reply. Press again as needed to cancel or dismiss. |
 
 ## Access and privacy
 
-- **Capture.** ScreenAsk keeps the frozen display in memory. Last area remembers the display and crop coordinates only until you quit. Each new capture starts with fresh pixels and no marks. When you send, T3 Code and its configured provider receive the prompt and cropped PNG with redactions applied. Only **Copy** writes a reply to the clipboard.
+- **Capture.** ScreenAsk keeps the frozen display in memory. Last area remembers the display and crop coordinates only until you quit. Each new capture starts with fresh pixels and no marks. When you send, the chosen tool and its provider receive the prompt and cropped PNG with redactions applied. For command tools, the PNG and the first line of the question also [stay on this computer](docs/tools.md#what-stays-on-this-computer) for a while. Only **Copy** writes a reply to the clipboard.
 - **Destinations.** ScreenAsk refreshes project and thread metadata in the background. It saves only the last successful thread ID and last named project ID locally for the picker. Titles stay in memory.
 - **Connection.** ScreenAsk pairs through the T3 CLI and stores the credential with Windows DPAPI or the macOS login Keychain. It requests `orchestration:read`, `orchestration:operate`, `settings:write`, and `source-control:write`. Revoke access in T3 Code under **Sharing & access**.
 - **Quick answers.** Model preferences are stored locally. ScreenAsk keeps the latest answer in memory until you quit. Settled conversations remain in T3. Answer windows hide during capture. Markdown images do not load remote content. Web links open only when selected.

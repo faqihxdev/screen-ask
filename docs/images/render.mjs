@@ -74,7 +74,7 @@ async function overlay(browser) {
     ];
     const w = Math.round(innerWidth * devicePixelRatio), h = Math.round(innerHeight * devicePixelRatio);
     window.__TAURI__ = { core: { invoke: async (cmd, args) => {
-      if (cmd === "metadata") return { width: w, height: h, destinations: { projects: [trips, brief, dictate], threads, history: { thread: "c", project: "1" } }, refresh: false, previous: null };
+      if (cmd === "metadata") return { width: w, height: h, tool: "t3", tools: [{ id: "t3", name: "T3 Code", models: null, directory: { projects: [trips, brief, dictate], threads, history: { thread: "c", project: "1" } } }], refresh: false, previous: null };
       if (cmd === "pixels") return window.frame(w, h);
       if (cmd === "models") return models.filter((m) => (m.label + m.provider).toLowerCase().includes((args.search || "").toLowerCase()));
       if (cmd === "reveal") window.loaded = args.loaded;
