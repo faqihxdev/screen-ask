@@ -12,6 +12,7 @@ mod menu;
 mod notice;
 #[cfg(feature = "perf")]
 mod perf;
+mod settings;
 
 use std::sync::{
     Mutex,
@@ -60,6 +61,11 @@ fn main() {
             notice::content,
             notice::resize,
             notice::resolve,
+            settings::settings,
+            settings::change_settings,
+            settings::add_folders,
+            settings::settings_action,
+            settings::fit_settings,
             #[cfg(feature = "perf")]
             perf::measured
         ]);
@@ -145,7 +151,7 @@ fn main() {
                     ),
                 );
             }
-            delivery::refresh(handle, false);
+            settings::start(handle);
             Ok(())
         })
         .build(context)

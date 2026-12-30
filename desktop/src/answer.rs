@@ -271,17 +271,17 @@ pub async fn fit_answer(app: AppHandle, window: WebviewWindow, height: u32) -> R
             if crate::perf::enabled() {
                 crate::perf::stop(&app, "answer");
                 crate::perf::save(&app);
+                app.exit(0);
+                return Ok(());
             }
-            app.exit(
-                if window
-                    .outer_size()
-                    .is_ok_and(|s| s.height > (110. * window.scale_factor().unwrap_or(1.)) as u32)
-                {
-                    0
-                } else {
-                    7
-                },
-            );
+            if !window
+                .outer_size()
+                .is_ok_and(|s| s.height > (110. * window.scale_factor().unwrap_or(1.)) as u32)
+            {
+                app.exit(7);
+            } else if crate::settings::create(&app).is_err() {
+                app.exit(9);
+            }
         }
     } else if !is_active(&app) {
         window.show().map_err(|e| e.to_string())?;

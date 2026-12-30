@@ -1,4 +1,4 @@
-use crate::{State, delivery, notice, worker};
+use crate::{State, delivery, notice, settings, worker};
 use anyhow::{Context, Result};
 use capture_core::{Frame, Selection};
 use std::sync::atomic::Ordering;
@@ -42,6 +42,12 @@ pub fn start(app: &AppHandle) {
         return;
     }
     worker(app, |app| {
+        // Only T3 Code can take a capture so far.
+        if !agent_tools::Settings::load().is_ok_and(|s| s.t3_enabled()) {
+            finish(&app);
+            settings::open(&app);
+            return;
+        }
         if !Client::paired() {
             finish(&app);
             if app.get_webview_window("notice").is_none() {

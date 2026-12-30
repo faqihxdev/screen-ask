@@ -2,7 +2,7 @@ use crate::{
     State, destinations,
     menu::{Controls, SHORTCUT},
     notice::{self, Action, Notice},
-    worker,
+    settings, worker,
 };
 use std::sync::atomic::Ordering::Relaxed;
 use t3_client::{Client, Destination, Launch, Submission, Unconfirmed, expired};
@@ -81,21 +81,24 @@ pub fn refresh(app: &AppHandle, interactive: bool) {
             let _ = controls.connect.set_enabled(true);
         }
         state.refreshing.store(false, Relaxed);
+        settings::refresh(&app);
     });
 }
 
-pub fn open(app: &AppHandle, link: Option<String>) {
+pub fn browse(link: &str) -> bool {
     let program = if cfg!(windows) {
         "explorer.exe"
     } else {
         "/usr/bin/open"
     };
-    if let Some(link) = link
-        && std::process::Command::new(program)
-            .arg(link)
-            .spawn()
-            .is_ok()
-    {
+    std::process::Command::new(program)
+        .arg(link)
+        .spawn()
+        .is_ok()
+}
+
+pub fn open(app: &AppHandle, link: Option<String>) {
+    if link.is_some_and(|link| browse(&link)) {
         return;
     }
     notice::show(
