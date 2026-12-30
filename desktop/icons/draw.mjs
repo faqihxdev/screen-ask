@@ -1,6 +1,6 @@
-// Draws every icon file. Run: node desktop/icons/draw.mjs
+// Draws every icon file and the copies of the mark in the README pictures. Run: node desktop/icons/draw.mjs
 // The mark is two bevelled corners around a dot, lit from the top left, with no tile behind it.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 
 // Top, left, right and bottom faces. The dot matches the top.
@@ -158,6 +158,21 @@ function svg(size, [top, left, right, bottom]) {
 `;
 }
 
+// The README pictures carry copies of the mark: coloured in the diagram, neutral in the app's notification.
+function place(file, at, shades) {
+  const url = new URL(`../../docs/images/${file}`, import.meta.url);
+  const text = readFileSync(url, "utf8");
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = svg(20, shades).trimEnd().split("\n").slice(1, -1);
+  const block = new RegExp(`^( *)<g transform="translate\\(${at}\\)">\\r?\\n[\\s\\S]*?\\r?\\n\\1</g>`, "gm");
+  const found = text.match(block)?.length ?? 0;
+  if (found !== 1) throw new Error(`${file}: expected one mark at translate(${at}), found ${found}`);
+  const next = text.replace(block, (_, pad) =>
+    [`${pad}<g transform="translate(${at})">`, ...lines.map((line) => pad + line), `${pad}</g>`].join(eol),
+  );
+  writeFileSync(url, next);
+}
+
 const save = (file, data) => writeFileSync(new URL(file, import.meta.url), data);
 const tray = [16, 20, 24, 28, 32, 36, 40, 48, 56]; // 100% to 350% display scale
 save("icon.ico", ico([...tray, 64, 72, 80, 96, 256], DARK));
@@ -168,3 +183,5 @@ save("mac.png", png(1024, draw(640, DARK, { margin: 192, tile: TILE })));
 save("template.png", png(36, draw(32, TINTED, { margin: 2 })));
 save("logo.svg", svg(48, DARK));
 save("../../ui/logo.svg", svg(20, NEUTRAL));
+place("architecture.svg", "433 130", DARK);
+place("screenask-demo.svg", "19 18", NEUTRAL);

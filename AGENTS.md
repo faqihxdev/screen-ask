@@ -22,6 +22,7 @@ Needs stable Rust, Node.js, PowerShell 7 and WebView2. Build with `cargo build -
 - A visible change needs a look at both kinds of surface. The capture overlay blurs its own page. The notification and Quick answer windows blur the live desktop through [glass.rs](desktop/src/glass.rs), which a browser cannot show. No scripted way to open them exists yet.
 - Core flows: capture, select, ask, reply notification, Quick answer, Resume.
 - Window code differs per system, so run `--check-ui` on the Mac too when it changes.
+- README pictures: `node desktop/icons/draw.mjs` redraws the logo everywhere, including the SVGs. `node docs/images/render.mjs` redraws the PNGs from the pages in `ui/` and the demo SVG. Its first lines say how to set it up.
 
 ## Ship
 
