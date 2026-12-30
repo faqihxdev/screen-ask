@@ -42,7 +42,7 @@ The owner publishes each release. Installed copies update from the latest publis
 
 1. Set `version` in [desktop/Cargo.toml](desktop/Cargo.toml), the only place it lives, and run `cargo check` to update `Cargo.lock`. Merge that to `main`.
 2. Tag that commit `v<version>` and push the tag. [release.yml](.github/workflows/release.yml) builds a draft with the Windows installer, the macOS disk image and `latest.json`.
-3. Install both downloads from the draft, then publish it.
+3. Check the draft has the Windows installer, the macOS disk image and `latest.json`, then publish it with `gh release edit v<version> --draft=false --latest`.
 
 - The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `MACOS_CERTIFICATE` and `MACOS_CERTIFICATE_PASSWORD`. The owner keeps the originals outside the repository.
 - Never replace the updater key: installed copies would refuse every later update. A new macOS certificate makes everyone allow Screen Recording again.
