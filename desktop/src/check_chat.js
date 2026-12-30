@@ -1,0 +1,65 @@
+async stage => {
+  const steps = [], texts = [];
+  const watch = () => {
+    const step = $(".activity:not([hidden]) span")?.textContent;
+    const text = [...document.querySelectorAll(".reply .text")].at(-1)?.textContent.trim();
+    if (step && step !== steps.at(-1)) steps.push(step);
+    if (text && text !== texts.at(-1)) texts.push(text);
+    if (stage === "measure" && !step && /example/.test(text)) invoke("checked");
+  };
+  new MutationObserver(watch).observe(list, { subtree: true, childList: true, characterData: true, attributes: true });
+  if (stage === "measure") return;
+  const until = async (what, test) => {
+    for (const end = Date.now() + 5000; !test();) {
+      if (Date.now() > end) throw `${what} ${JSON.stringify({ steps, texts })}`;
+      await new Promise(done => setTimeout(done, 20));
+    }
+  };
+  const expect = (what, ok) => { if (!ok) throw `${what} ${JSON.stringify({ steps, texts })}`; };
+  const key = (key, shiftKey = false) =>
+    box.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
+  const type = text => {
+    box.focus();
+    document.execCommand("insertText", false, text);
+  };
+  const last = () => $("section:last-child");
+  const idle = () => !$(".activity:not([hidden])");
+  try {
+    expect("header", $("#title").offsetWidth && $("#place").textContent === "Synthetic · Scratch");
+    expect("focus", document.activeElement === box);
+    if (stage === "reopened") {
+      expect("reply while closed", /Echo: Closing/.test(last().textContent) && idle());
+      expect("draft", box.value === "Unsent" && !send.disabled);
+      return invoke("checked");
+    }
+    await until("reply", () => idle() && $(".reply:last-child pre button"));
+    expect("steps", ["Reading plan.md", "Running tests"].every(step => steps.includes(step)));
+    expect("streaming", texts.includes("**90 min") && texts.findIndex(text => /90 minutes[^]*exam$/.test(text)) > 0);
+    const who = [...document.querySelectorAll("section")].map(row => row.className).join();
+    expect("history", who === "asked,reply,asked,reply" && $("td") && $("#cut").offsetHeight);
+    await until("thumbnail", () => $(".gone") && $("canvas")?.width === 80);
+    expect("copy", last().querySelector(".copy").offsetHeight);
+
+    expect("empty box", !form.hidden && box.placeholder === "Reply" && send.disabled);
+    type("And by train?");
+    const height = box.offsetHeight;
+    expect("Shift+Enter", key("Enter", true));
+    document.execCommand("insertText", false, "\nWith bags\nOn a Sunday");
+    expect("box did not grow", box.offsetHeight >= height + 38);
+    expect("pinned", list.scrollHeight - list.scrollTop - list.clientHeight < 40);
+    key("Enter");
+    await until("failure", () => last().className === "asked" && last().querySelector(".note button").offsetHeight);
+    expect("retry", /Couldn’t send/.test(last().textContent) && !box.value);
+    last().querySelector(".note button").click();
+    await until("second reply", () => idle() && /Echo: And by train\?/.test(last().textContent));
+    expect("question twice", document.querySelectorAll(".asked").length === 3);
+
+    type("Closing");
+    key("Enter");
+    await until("third turn", () => !idle());
+    type("Unsent");
+    key("Escape");
+  } catch (error) {
+    invoke("checked", { error: String(error) });
+  }
+}

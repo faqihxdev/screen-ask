@@ -29,18 +29,35 @@ pub fn render(body: &str) -> String {
     output
 }
 
-/// Keeps the line breaks of text that is not Markdown.
-pub fn plain(text: &str) -> String {
-    let mut output = String::with_capacity(text.len());
-    let lines = text.lines().enumerate().flat_map(|(n, line)| {
-        let line = Event::Text(line.into());
-        (n > 0)
-            .then_some(Event::HardBreak)
-            .into_iter()
-            .chain([line])
-    });
-    html::push_html(&mut output, lines);
-    output
+/// The first words as plain text, for a notification.
+pub fn preview(body: &str) -> String {
+    const LENGTH: usize = 300;
+    let mut text = String::new();
+    for event in Parser::new_ext(body, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH) {
+        match event {
+            Event::Text(s) | Event::Code(s) | Event::Html(s) | Event::InlineHtml(s) => {
+                text.push_str(&s);
+            }
+            Event::SoftBreak | Event::HardBreak | Event::Rule | Event::End(_)
+                if !text.ends_with(' ') && !matches!(event, Event::End(tag) if inline(tag)) =>
+            {
+                text.push(' ');
+            }
+            _ => (),
+        }
+        if text.len() > LENGTH {
+            break;
+        }
+    }
+    let text: Vec<_> = text.split_whitespace().collect();
+    text.join(" ").chars().take(LENGTH).collect()
+}
+
+fn inline(tag: TagEnd) -> bool {
+    matches!(
+        tag,
+        TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough | TagEnd::Link | TagEnd::Image
+    )
 }
 
 #[cfg(test)]
@@ -67,5 +84,11 @@ mod tests {
             assert!(!out.contains(tag), "{out}")
         }
         assert!(web_url("https://good@evil.test").is_none());
+    }
+
+    #[test]
+    fn previews_read_as_plain_text() {
+        let body = "## Arrival\n\n**90** minutes, [see](https://example.com) `plan`.\n\n|a|b|\n|-|-|\n|1|2|";
+        assert_eq!(preview(body), "Arrival 90 minutes, see plan. a b 1 2");
     }
 }

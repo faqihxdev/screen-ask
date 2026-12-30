@@ -1,7 +1,7 @@
 //! Blurs the desktop behind a floating card. Page CSS can only blur its own content.
 use tauri::WebviewWindow;
 
-/// The card's inset and corner radius in notice.css, answer.css and settings.css.
+/// The card's inset and corner radius in notice.css, chat.css and settings.css.
 const INSET: f64 = 12.;
 const RADIUS: f64 = 21.;
 

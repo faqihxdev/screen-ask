@@ -1,7 +1,8 @@
+//! Small notifications, one at a time.
 use crate::{
-    State, delivery, is_active, markdown,
-    session::{Conversation, Draft, Failure, Session},
-    tools, worker,
+    State,
+    chat::{self, Chat},
+    delivery, is_active, worker,
 };
 use std::{collections::VecDeque, sync::Arc};
 use tauri::{
@@ -11,11 +12,14 @@ use tauri::{
 pub enum Action {
     None,
     Connect,
-    Open(Option<String>),
-    Continue(Session),
-    Retry(Box<t3_client::Submission>, bool, tauri::Monitor),
-    Rerun(Box<tools::Chat>),
+    Chat(Arc<Chat>),
     Update,
+}
+
+impl Action {
+    fn shows(&self, chat: &Arc<Chat>) -> bool {
+        matches!(self, Self::Chat(own) if Arc::ptr_eq(own, chat))
+    }
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -24,16 +28,13 @@ pub struct Content {
     body: String,
     label: String,
     sticky: bool,
-    html: Option<String>,
-    draft: Option<Draft>,
-    /// Others are waiting for this one to close.
-    queued: bool,
+    /// A click anywhere opens it.
+    opens: bool,
 }
 
 pub struct Notice {
     content: Content,
     action: Action,
-    conversation: Option<Arc<Conversation>>,
 }
 impl Notice {
     pub fn new(
@@ -47,36 +48,23 @@ impl Notice {
                 title: title.into(),
                 body: body.into(),
                 label: label.into(),
-                sticky: matches!(
-                    action,
-                    Action::Retry(..) | Action::Rerun(_) | Action::Connect
-                ),
-                html: None,
-                draft: None,
-                queued: false,
+                sticky: matches!(action, Action::Connect),
+                opens: matches!(action, Action::Chat(_)),
             },
             action,
-            conversation: None,
         }
     }
     pub fn plain(title: impl Into<String>, body: impl Into<String>) -> Self {
         Self::new(title, body, "", Action::None)
     }
-    fn follow_up(conversation: &Arc<Conversation>, title: &str, body: &str) -> Self {
-        let session = conversation.session();
-        let (label, action) = match session.unanswered().cloned() {
-            Some(chat) => ("Retry", Action::Rerun(Box::new(chat))),
-            None if session.opens().is_some() => ("Open", Action::Continue(session)),
-            None => ("", Action::None),
-        };
-        Self {
-            conversation: Some(conversation.clone()),
-            ..Self::new(title, body, label, action)
-        }
-    }
-    fn reply(conversation: &Arc<Conversation>, title: &str, body: &str) -> Self {
-        let mut notice = Self::follow_up(conversation, title, body);
-        notice.content.html = Some(markdown::render(body));
+    pub fn chat(
+        chat: &Arc<Chat>,
+        title: impl Into<String>,
+        body: impl Into<String>,
+        sticky: bool,
+    ) -> Self {
+        let mut notice = Self::new(title, body, "Open chat", Action::Chat(chat.clone()));
+        notice.content.sticky = sticky;
         notice
     }
 }
@@ -89,70 +77,45 @@ pub struct Queue {
     closing: bool,
 }
 
+/// A chat has one notification at most. Newer news takes the place of the old.
 pub fn show(app: &AppHandle, notice: Notice) {
-    app.state::<State>()
-        .notices
-        .lock()
-        .unwrap()
-        .items
-        .push_back(notice);
-    refresh(app);
-    resume(app);
-}
-
-fn refresh(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("notice") {
-        let _ = window.eval("window.refreshNotice?.()");
-    }
-}
-
-/// Runs the turn the conversation is claimed for and shows how it went.
-pub fn converse(app: &AppHandle, conversation: &Arc<Conversation>) {
-    let result = conversation.run(app, || refresh(app));
-    let session = conversation.session();
-    let notice = match &result {
-        Ok(update) => {
-            let title = session.title(&update.status);
-            match &update.text {
-                Some(body) => Notice::reply(conversation, &title, body),
-                None => Notice::follow_up(conversation, &title, session.silent()),
-            }
-        }
-        Err(failure) => {
-            let (title, body) = session.explain(failure);
-            let mut notice = Notice::follow_up(conversation, &title, body);
-            if matches!(failure, Failure::Stopped(_)) {
-                notice.content.html = Some(markdown::plain(body));
-            }
-            notice
-        }
-    };
     {
         let state = app.state::<State>();
         let mut queue = state.notices.lock().unwrap();
-        let open = queue.visible && !queue.closing;
-        let current = queue.items.front_mut().filter(|n| {
-            open && n
-                .conversation
-                .as_ref()
-                .is_some_and(|c| Arc::ptr_eq(c, conversation))
+        let leaving = usize::from(queue.closing);
+        let old = queue.items.iter_mut().skip(leaving).find(|old| {
+            let Action::Chat(chat) = &notice.action else {
+                return false;
+            };
+            old.action.shows(chat)
         });
-        let Some(current) = current else {
-            drop(queue);
-            return show(app, notice);
-        };
-        // The reply being answered stays readable when the answer to it was not delivered.
-        if matches!(result, Ok(_) | Err(Failure::Unchecked)) {
-            *current = notice;
+        match old {
+            Some(old) => *old = notice,
+            None => queue.items.push_back(notice),
         }
     }
-    refresh(app);
+    if let Some(window) = app.get_webview_window("notice") {
+        let _ = window.eval("window.refreshNotice?.()");
+    }
+    resume(app);
 }
 
-pub fn conversation(app: &AppHandle) -> Option<Arc<Conversation>> {
+/// Takes away what an open chat already says.
+pub fn forget(app: &AppHandle, chat: &Arc<Chat>) {
     let state = app.state::<State>();
-    let queue = state.notices.lock().unwrap();
-    queue.items.front()?.conversation.clone()
+    let mut queue = state.notices.lock().unwrap();
+    let shown = queue.visible.then(|| queue.items.pop_front()).flatten();
+    queue.items.retain(|notice| !notice.action.shows(chat));
+    let Some(shown) = shown else { return };
+    let close = shown.action.shows(chat) && !queue.closing;
+    queue.items.push_front(shown);
+    if close {
+        queue.closing = true;
+        drop(queue);
+        if let Some(window) = app.get_webview_window("notice") {
+            let _ = window.destroy();
+        }
+    }
 }
 
 /// Shows a window without taking the keyboard from the app in use. tao forgets
@@ -272,7 +235,7 @@ pub async fn resize(window: WebviewWindow, height: u32) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn check_resize(window: &WebviewWindow) -> bool {
+async fn check_resize(window: &WebviewWindow) -> bool {
     let geometry = || {
         let size = window.inner_size().ok()?;
         let y = window.inner_position().ok()?.y;
@@ -307,21 +270,7 @@ pub fn content(app: AppHandle, window: WebviewWindow) -> Result<Content, String>
     let state = app.state::<State>();
     let queue = state.notices.lock().unwrap();
     let n = queue.items.front().ok_or("Missing notification")?;
-    Ok(Content {
-        draft: n.conversation.as_ref().and_then(|c| c.draft()),
-        queued: queue.items.len() > 1,
-        ..n.content.clone()
-    })
-}
-
-pub fn showing_reply(app: &AppHandle) -> bool {
-    let state = app.state::<State>();
-    let queue = state.notices.lock().unwrap();
-    queue.visible
-        && queue
-            .items
-            .front()
-            .is_some_and(|n| n.content.html.is_some())
+    Ok(n.content.clone())
 }
 
 #[tauri::command]
@@ -368,11 +317,8 @@ fn advance(app: &AppHandle) {
     };
     if act && let Some(n) = current {
         match n.action {
-            Action::Open(link) => delivery::open(app, link),
-            Action::Continue(session) => session.open(app),
+            Action::Chat(chat) => chat::restore(app, Some(chat)),
             Action::Connect => delivery::refresh(app, true),
-            Action::Retry(req, auth, monitor) => delivery::send(app, *req, auth, monitor),
-            Action::Rerun(chat) => tools::send(app, *chat, None),
             Action::Update => crate::update::run(app),
             Action::None => (),
         }
@@ -380,23 +326,22 @@ fn advance(app: &AppHandle) {
     resume(app);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_reply_notices_render_markdown_and_keep_the_original_for_copy() {
-        let body = "**Tokyo** at `17:30`\n\n[Info](https://example.com) <script>bad()</script>";
-        let conversation = Conversation::new(Session::Test { failed: false });
-        let reply = Notice::reply(&conversation, "T3 replied", body);
-        assert_eq!(reply.content.body, body);
-        let html = reply.content.html.unwrap();
-        assert!(html.contains("<strong>Tokyo</strong>"));
-        assert!(html.contains("<code>17:30</code>"));
-        assert!(html.contains("<a href="));
-        assert!(!html.contains("<script>"));
-        let confirmation = Notice::new("Started in Scratch", body, "Open", Action::Open(None));
-        assert_eq!(confirmation.content.body, body);
-        assert!(confirmation.content.html.is_none());
+/// Two notifications come before the chat in `--check-ui`, and one of the chat after it.
+pub async fn check(app: &AppHandle, window: WebviewWindow) {
+    let (chat, last) = {
+        let state = app.state::<State>();
+        let queue = state.notices.lock().unwrap();
+        let front = queue.items.front();
+        (
+            front.is_some_and(|notice| matches!(notice.action, Action::Chat(_))),
+            queue.items.len() == 1,
+        )
+    };
+    if !chat && !last && !check_resize(&window).await {
+        return app.exit(5);
+    }
+    resolve(app.clone(), window, chat).await;
+    if !chat && last && chat::check(app).is_err() {
+        app.exit(6);
     }
 }

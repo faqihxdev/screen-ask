@@ -1,0 +1,6 @@
+{
+  "identifier": "chat",
+  "description": "Allow dragging and resizing a chat window",
+  "windows": ["chat-*"],
+  "permissions": ["core:window:allow-start-dragging", "core:window:allow-start-resize-dragging"]
+}

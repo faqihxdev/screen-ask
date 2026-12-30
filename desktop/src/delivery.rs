@@ -1,12 +1,15 @@
 use crate::{
-    State, answer, destinations,
+    State, destinations,
     menu::{Controls, SHORTCUT},
     notice::{self, Action, Notice},
-    session::{Conversation, Session},
-    settings, worker,
+    record,
+    session::{Ask, Done, Event, Failure, Image, Message, Session, Sink},
+    settings, tools, worker,
 };
-use std::sync::atomic::Ordering::Relaxed;
-use t3_client::{Client, Destination, Submission, Unconfirmed, expired};
+use std::{collections::HashMap, path::PathBuf, sync::atomic::Ordering::Relaxed};
+use t3_client::{
+    Client, Destination, Launch, QuickModel, Step, Submission, Thread, Unconfirmed, expired,
+};
 use tauri::{AppHandle, Manager};
 
 pub fn pairing(app: &AppHandle) {
@@ -112,7 +115,7 @@ pub fn open(app: &AppHandle, link: Option<String>) {
     );
 }
 
-pub fn connect(app: &AppHandle, reconnect: bool) -> anyhow::Result<Client> {
+fn connect(app: &AppHandle, reconnect: bool) -> anyhow::Result<Client> {
     let client = Client::open(reconnect)?;
     if reconnect {
         app.state::<State>().reconnect.store(false, Relaxed);
@@ -122,7 +125,7 @@ pub fn connect(app: &AppHandle, reconnect: bool) -> anyhow::Result<Client> {
 }
 
 /// Whether the user has to approve the connection again. Updates the menu if so.
-pub fn lost_access(app: &AppHandle, err: &anyhow::Error, reconnect: bool) -> bool {
+fn lost_access(app: &AppHandle, err: &anyhow::Error, reconnect: bool) -> bool {
     let state = app.state::<State>();
     let lost = expired(err) || (reconnect && state.reconnect.load(Relaxed));
     if lost {
@@ -135,83 +138,195 @@ pub fn lost_access(app: &AppHandle, err: &anyhow::Error, reconnect: bool) -> boo
     lost
 }
 
-pub fn send(app: &AppHandle, request: Submission, reconnect: bool, monitor: tauri::Monitor) {
-    worker(app, move |app| {
-        match connect(&app, reconnect).and_then(|mut c| c.launch(&request)) {
-            Ok(launch) => {
-                let title = match &request.destination {
-                    Destination::Quick(model) => {
-                        drop(request.png);
-                        let session = Session::T3 {
-                            launch,
-                            quick: true,
-                        };
-                        return answer::follow(&app, session, &monitor, answer::label(model));
-                    }
-                    Destination::New(p) => {
-                        format!("Started in {}", p.as_ref().map_or("Scratch", |p| &p.title))
-                    }
-                    Destination::Reply(t) => format!("Sent to {}", t.title),
-                };
-                destinations::remember(&app, &request, &launch);
-                notice::show(
-                    &app,
-                    Notice::new(
-                        title,
-                        request.message,
-                        "Open",
-                        Action::Open(launch.link.clone()),
-                    ),
-                );
-                drop(request.png);
-                let session = Session::T3 {
-                    launch,
-                    quick: false,
-                };
-                notice::converse(&app, &Conversation::new(session));
+/// A thread in T3 Code, or the question that will start one.
+#[derive(Clone)]
+pub struct Task {
+    to: Destination,
+    pub title: String,
+    pub launch: Option<Launch>,
+}
+
+impl Task {
+    pub fn new(to: Destination, question: &str) -> Self {
+        let title = match &to {
+            Destination::Reply(thread) => thread.title.clone(),
+            _ => t3_client::title(question),
+        };
+        Self {
+            to,
+            title,
+            launch: None,
+        }
+    }
+
+    pub fn thread(&self) -> Option<&str> {
+        match (&self.launch, &self.to) {
+            (Some(launch), _) => Some(&launch.thread_id),
+            (None, Destination::Reply(thread)) => Some(&thread.id),
+            _ => None,
+        }
+    }
+
+    pub fn place(&self) -> String {
+        match &self.to {
+            Destination::Quick(model) => format!("Quick answer · {}", label(model)),
+            to => format!("T3 Code · {}", to.project().map_or("Scratch", |p| &p.title)),
+        }
+    }
+
+    fn quick(&self) -> bool {
+        matches!(self.to, Destination::Quick(_))
+    }
+
+    fn submission(&self, ask: &Ask) -> Option<Submission> {
+        let destination = match &self.launch {
+            Some(launch) => Destination::Reply(Thread {
+                id: launch.thread_id.clone(),
+                title: self.title.clone(),
+                project: self.to.project().cloned(),
+                link: launch.link.clone(),
+                updated: String::new(),
+                status: String::new(),
+                quiet: false,
+            }),
+            None => self.to.clone(),
+        };
+        Some(Submission {
+            destination,
+            message: ask.text.clone(),
+            png: ask.png()?.clone(),
+            request_id: ask.id,
+        })
+    }
+
+    pub fn turn(
+        &mut self,
+        app: &AppHandle,
+        ask: Option<&Ask>,
+        reconnect: bool,
+        sink: Sink,
+    ) -> Result<Done, Failure> {
+        let failure = |err: anyhow::Error| {
+            if lost_access(app, &err, reconnect) {
+                Failure::Expired
+            } else if err.is::<Unconfirmed>() {
+                Failure::Unconfirmed
+            } else {
+                Failure::NotSent
             }
-            Err(err) => {
-                if err.is::<Unconfirmed>()
-                    && !expired(&err)
-                    && let Destination::Reply(t) = &request.destination
-                {
-                    notice::show(
-                        &app,
-                        Notice::new(
-                            "Couldn’t confirm delivery",
-                            "Check the thread before sending again to avoid a duplicate.",
-                            "Check thread",
-                            Action::Open(t.link.clone()),
-                        ),
-                    );
-                    return;
-                }
-                let auth = lost_access(&app, &err, reconnect);
-                let (title, body, label) = if auth {
-                    (
-                        "Connection expired",
-                        "Reconnect to send this selection. Dismiss to discard it.",
-                        "Connect and retry",
-                    )
-                } else {
-                    (
-                        "Couldn’t confirm T3 received this",
-                        "Check T3 Code and try again. Dismiss to discard this selection.",
-                        "Retry",
-                    )
-                };
-                notice::show(
-                    &app,
-                    Notice::new(
-                        title,
-                        body,
-                        label,
-                        Action::Retry(Box::new(request), auth, monitor),
-                    ),
-                );
+        };
+        let mut client = connect(app, reconnect).map_err(|err| match ask {
+            Some(_) => failure(err),
+            None => Failure::Unchecked,
+        })?;
+        let mut image = None;
+        if let Some(ask) = ask {
+            let continued = self.thread().is_some();
+            let request = self.submission(ask);
+            let launch = match (&request, &self.launch) {
+                (Some(request), _) => client.launch(request),
+                (None, Some(launch)) => client.send(launch, &ask.text),
+                (None, None) => return Err(Failure::NotSent),
+            }
+            .map_err(failure)?;
+            if let Some(request) = request.filter(|_| !self.quick()) {
+                destinations::remember(app, &request, &launch);
+                image = remember(app, &launch, &request.png);
+            }
+            self.launch = Some(launch);
+            sink(Event::Delivered(Session::T3(Box::new(self.clone()))));
+            if continued {
+                self.history(app, &mut client, sink);
             }
         }
-    })
+        let launch = self.launch.as_ref().ok_or(Failure::Unchecked)?;
+        let update = client
+            .wait_for_reply(launch, &mut |progress| {
+                sink(Event::Text(progress.text));
+                sink(Event::Activity(match progress.step {
+                    Some(Step::Thinking) => agent_tools::THINKING.into(),
+                    Some(Step::Writing) => agent_tools::WRITING.into(),
+                    Some(Step::Tool(name, input)) => agent_tools::step(&name, &input),
+                    None => String::new(),
+                }));
+            })
+            .map_err(|_| Failure::Unchecked)?;
+        Ok(Done {
+            status: update.status,
+            text: update.text,
+            image,
+        })
+    }
+
+    fn history(&self, app: &AppHandle, client: &mut Client, sink: Sink) {
+        let Some(launch) = &self.launch else { return };
+        let Ok((messages, cut)) = client.history(launch, tools::HISTORY) else {
+            return;
+        };
+        let key = record::key(tools::T3, &launch.thread_id);
+        let mut captures: HashMap<_, _> = record::turns(app, &key)
+            .into_iter()
+            .filter_map(|turn| Some((turn.run?, turn.image)))
+            .collect();
+        let messages = messages
+            .into_iter()
+            .map(|message| {
+                let run = message.run_id.filter(|_| !message.agent);
+                let image = run.and_then(|run| captures.remove(&run));
+                Message {
+                    agent: message.agent,
+                    text: message.text,
+                    images: image
+                        .map(|path| Image::found(app, path))
+                        .into_iter()
+                        .collect(),
+                }
+            })
+            .collect();
+        sink(Event::History(messages, cut));
+    }
+
+    pub fn open(&self, app: &AppHandle) {
+        open(app, self.launch.as_ref().and_then(|l| l.link.clone()));
+    }
+
+    pub fn settle(&self) -> bool {
+        self.quick()
+            && self.launch.as_ref().is_some_and(|launch| {
+                launch.link.is_some()
+                    && Client::open(false)
+                        .and_then(|mut c| c.settle_answer(launch))
+                        .unwrap_or(false)
+            })
+    }
+
+    pub fn reopen(&self) -> anyhow::Result<()> {
+        match &self.launch {
+            Some(launch) => Client::open(false)?.reopen_answer(launch),
+            None => Ok(()),
+        }
+    }
+}
+
+/// T3 does not hand out the images of a thread, so the capture stays here for its thumbnail.
+fn remember(app: &AppHandle, launch: &Launch, png: &[u8]) -> Option<PathBuf> {
+    let image = record::store(app, png).ok()?;
+    let key = record::key(tools::T3, &launch.thread_id);
+    let turn = record::Turn {
+        run: Some(launch.run_id.clone()),
+        image: Some(image.clone()),
+        ..Default::default()
+    };
+    record::add(app, None, &key, &turn);
+    Some(image)
+}
+
+fn label(model: &QuickModel) -> &str {
+    match model.model.as_str() {
+        "claude-opus-5-5" => "Opus 5.5",
+        "gemini-4-neon" => "Gemini 4 Neon",
+        id => id,
+    }
 }
 
 pub fn title(status: &str) -> &'static str {

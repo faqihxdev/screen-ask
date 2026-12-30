@@ -1,5 +1,5 @@
 //! Command-tool sessions the capture card can reply to, and the tool used last.
-use crate::State;
+use crate::{State, record};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -36,7 +36,17 @@ struct Last {
     default: Option<String>,
 }
 
+impl Saved {
+    pub fn key(&self) -> String {
+        record::key(&self.tool, &self.session)
+    }
+}
+
 impl Sessions {
+    pub fn keys(&self) -> impl Iterator<Item = String> {
+        self.items.iter().map(Saved::key)
+    }
+
     pub fn of(&self, tool: &str) -> impl Iterator<Item = &Saved> {
         self.items.iter().filter(move |s| s.tool == tool)
     }

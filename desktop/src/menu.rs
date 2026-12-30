@@ -1,4 +1,4 @@
-use crate::{State, capture, delivery, icon, notice, settings, update, worker};
+use crate::{State, capture, chat, delivery, icon, notice, settings, update, worker};
 use anyhow::Result;
 use tauri::{
     AppHandle, Manager, Wry,
@@ -12,7 +12,7 @@ pub struct Controls {
     pub registered: bool,
     pub review: MenuItem<Wry>,
     pub connect: MenuItem<Wry>,
-    pub last_answer: MenuItem<Wry>,
+    pub last_chat: MenuItem<Wry>,
     pub open: MenuItem<Wry>,
     pub update: MenuItem<Wry>,
     login: CheckMenuItem<Wry>,
@@ -72,8 +72,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
     };
     let capture = MenuItem::with_id(app, "capture", label, true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open latest thread", false, None::<&str>)?;
-    let last_answer =
-        MenuItem::with_id(app, "last-answer", "Last quick answer", false, None::<&str>)?;
+    let last_chat = MenuItem::with_id(app, "last-chat", "Last chat", false, None::<&str>)?;
     let review = MenuItem::with_id(app, "review", "Show notification", false, None::<&str>)?;
     let connect = MenuItem::with_id(app, "connect", "Connect to T3 Code…", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
@@ -92,16 +91,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &capture,
-            &open,
-            &last_answer,
-            &review,
-            &sep,
-            &settings,
-            &update,
-            &connect,
-            &login,
-            &end,
+            &capture, &open, &last_chat, &review, &sep, &settings, &update, &connect, &login, &end,
             &quit,
         ],
     )?;
@@ -110,7 +100,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         review,
         connect,
         open,
-        last_answer,
+        last_chat,
         update,
         login,
     });
@@ -132,7 +122,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 std::thread::sleep(std::time::Duration::from_millis(180));
                 capture::start(&app);
             }),
-            "last-answer" => worker(app, |app| crate::answer::restore(&app)),
+            "last-chat" => worker(app, |app| chat::restore(&app, None)),
             "settings" => settings::open(app),
             "connect" => notice::connect(app),
             "review" => {
@@ -141,8 +131,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 {
                     let _ = window.set_focus();
                     let _ = window.eval(
-                        "[...document.querySelectorAll('.reply textarea, #action, .close')]
-                            .sort((a, b) => b.matches('textarea') - a.matches('textarea'))
+                        "[...document.querySelectorAll('#action, .close')]
                             .find(e => e.offsetWidth).focus()",
                     );
                 }

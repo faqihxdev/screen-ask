@@ -1,7 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-mod answer;
 mod capture;
+mod chat;
 mod check_tool;
 mod delivery;
 mod destinations;
@@ -12,6 +12,7 @@ mod menu;
 mod notice;
 #[cfg(feature = "perf")]
 mod perf;
+mod record;
 mod session;
 mod sessions;
 mod settings;
@@ -34,7 +35,7 @@ struct State {
     last_area: Mutex<Option<capture::Area>>,
     destinations: Mutex<destinations::Destinations>,
     sessions: Mutex<sessions::Sessions>,
-    answers: Mutex<answer::Answers>,
+    chats: Mutex<Vec<std::sync::Arc<chat::Chat>>>,
     notices: Mutex<notice::Queue>,
 }
 
@@ -58,16 +59,20 @@ fn main() {
             capture::cancel,
             capture::submit,
             capture::models,
-            answer::answer_content,
-            answer::fit_answer,
-            answer::close_answer,
-            answer::open_link,
+            chat::chat_content,
+            chat::chat_image,
+            chat::chat_ready,
+            chat::chat_send,
+            chat::chat_retry,
+            chat::chat_draft,
+            chat::chat_open,
+            chat::chat_close,
+            chat::checked,
+            chat::open_link,
             destinations::destinations,
             notice::content,
             notice::resize,
             notice::resolve,
-            session::reply,
-            session::checked,
             settings::settings,
             settings::change_settings,
             settings::add_folders,
@@ -146,7 +151,7 @@ fn main() {
                 .unwrap()
                 .restore(handle);
             sessions::restore(handle);
-            tools::prune(handle);
+            record::prune(handle);
             let shortcut = if cfg!(windows) {
                 "Super+Shift+D"
             } else {
