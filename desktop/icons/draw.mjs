@@ -4,8 +4,8 @@ import { writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 
 // Top, left, right and bottom faces. The dot matches the top.
-const DARK = ["#ffdf20", "#fdc700", "#f0b100", "#d08700"]; // Tailwind yellow 300 to 600
-const LIGHT = ["#fdc700", "#f0b100", "#d08700", "#a65f00"]; // one step darker, for a light taskbar
+const DARK = ["#bbf451", "#9ae600", "#7ccf00", "#5ea500"]; // Tailwind lime 300 to 600
+const LIGHT = ["#9ae600", "#7ccf00", "#5ea500", "#497d00"]; // one step darker, for a light taskbar
 const NEUTRAL = ["#ffffff", "#e5e5e5", "#c4c4c4", "#a1a1a1"]; // inside the app
 const TINTED = ["#000000", "#000000db", "#000000a8", "#00000080"]; // macOS picks the colour
 const TILE = "#171717"; // the panels' own black
@@ -13,10 +13,10 @@ const TILE = "#171717"; // the panels' own black
 // Lengths round to whole pixels, so straight edges are sharp at every size. The dot has none.
 const shape = (size) => ({
   size,
-  stroke: Math.round((size * 10) / 48),
+  stroke: Math.round((size * 8) / 48),
   corner: Math.round((size * 13) / 48),
   arm: Math.round((size * 30) / 48),
-  dot: (size * 8) / 48,
+  dot: (size * 7) / 48,
   middle: size / 2,
 });
 
@@ -163,7 +163,7 @@ const tray = [16, 20, 24, 28, 32, 36, 40, 48, 56]; // 100% to 350% display scale
 save("icon.ico", ico([...tray, 64, 72, 80, 96, 256], DARK));
 save("light.ico", ico(tray, LIGHT));
 save("icon.png", png(128, draw(128, DARK)));
-// macOS 26 puts any app icon without a tile on pale grey, where these yellows are weakest.
+// macOS 26 puts any app icon without a tile on pale grey, where these greens are weakest.
 save("mac.png", png(1024, draw(640, DARK, { margin: 192, tile: TILE })));
 save("template.png", png(36, draw(32, TINTED, { margin: 2 })));
 save("logo.svg", svg(48, DARK));
