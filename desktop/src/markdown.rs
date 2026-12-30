@@ -29,6 +29,20 @@ pub fn render(body: &str) -> String {
     output
 }
 
+/// Keeps the line breaks of text that is not Markdown.
+pub fn plain(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let lines = text.lines().enumerate().flat_map(|(n, line)| {
+        let line = Event::Text(line.into());
+        (n > 0)
+            .then_some(Event::HardBreak)
+            .into_iter()
+            .chain([line])
+    });
+    html::push_html(&mut output, lines);
+    output
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

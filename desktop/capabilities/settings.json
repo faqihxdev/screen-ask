@@ -1,0 +1,6 @@
+{
+  "identifier": "settings",
+  "description": "Allow dragging and closing the Settings window",
+  "windows": ["settings"],
+  "permissions": ["core:window:allow-start-dragging", "core:window:allow-close"]
+}
