@@ -1,5 +1,5 @@
 use crate::{
-    State, destinations,
+    State, answer, destinations,
     menu::{Controls, SHORTCUT},
     notice::{self, Action, Notice},
     session::{Conversation, Session},
@@ -142,7 +142,11 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool, monitor: taur
                 let title = match &request.destination {
                     Destination::Quick(model) => {
                         drop(request.png);
-                        return crate::answer::follow(&app, launch, monitor, model);
+                        let session = Session::T3 {
+                            launch,
+                            quick: true,
+                        };
+                        return answer::follow(&app, session, &monitor, answer::label(model));
                     }
                     Destination::New(p) => {
                         format!("Started in {}", p.as_ref().map_or("Scratch", |p| &p.title))

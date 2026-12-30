@@ -1,7 +1,7 @@
 use crate::{
     State, delivery, is_active, markdown,
     session::{Conversation, Draft, Failure, Session},
-    worker,
+    tools, worker,
 };
 use std::{collections::VecDeque, sync::Arc};
 use tauri::{
@@ -14,6 +14,7 @@ pub enum Action {
     Open(Option<String>),
     Continue(Session),
     Retry(Box<t3_client::Submission>, bool, tauri::Monitor),
+    Rerun(Box<tools::Chat>),
     Update,
 }
 
@@ -46,7 +47,10 @@ impl Notice {
                 title: title.into(),
                 body: body.into(),
                 label: label.into(),
-                sticky: matches!(action, Action::Retry(..) | Action::Connect),
+                sticky: matches!(
+                    action,
+                    Action::Retry(..) | Action::Rerun(_) | Action::Connect
+                ),
                 html: None,
                 draft: None,
                 queued: false,
@@ -59,10 +63,15 @@ impl Notice {
         Self::new(title, body, "", Action::None)
     }
     fn follow_up(conversation: &Arc<Conversation>, title: &str, body: &str) -> Self {
-        let action = Action::Continue(conversation.session());
+        let session = conversation.session();
+        let (label, action) = match session.unanswered().cloned() {
+            Some(chat) => ("Retry", Action::Rerun(Box::new(chat))),
+            None if session.opens().is_some() => ("Open", Action::Continue(session)),
+            None => ("", Action::None),
+        };
         Self {
             conversation: Some(conversation.clone()),
-            ..Self::new(title, body, "Open", action)
+            ..Self::new(title, body, label, action)
         }
     }
     fn reply(conversation: &Arc<Conversation>, title: &str, body: &str) -> Self {
@@ -100,17 +109,22 @@ fn refresh(app: &AppHandle) {
 /// Runs the turn the conversation is claimed for and shows how it went.
 pub fn converse(app: &AppHandle, conversation: &Arc<Conversation>) {
     let result = conversation.run(app, || refresh(app));
+    let session = conversation.session();
     let notice = match &result {
         Ok(update) => {
-            let title = conversation.session().title(&update.status);
+            let title = session.title(&update.status);
             match &update.answer {
-                Some(body) => Notice::reply(conversation, title, body),
-                None => Notice::follow_up(conversation, title, "View the thread in T3 Code."),
+                Some(body) => Notice::reply(conversation, &title, body),
+                None => Notice::follow_up(conversation, &title, session.silent()),
             }
         }
         Err(failure) => {
-            let (title, body) = failure.text();
-            Notice::follow_up(conversation, title, body)
+            let (title, body) = session.explain(failure);
+            let mut notice = Notice::follow_up(conversation, &title, body);
+            if matches!(failure, Failure::Stopped(_)) {
+                notice.content.html = Some(markdown::plain(body));
+            }
+            notice
         }
     };
     {
@@ -358,6 +372,7 @@ fn advance(app: &AppHandle) {
             Action::Continue(session) => session.open(app),
             Action::Connect => delivery::refresh(app, true),
             Action::Retry(req, auth, monitor) => delivery::send(app, *req, auth, monitor),
+            Action::Rerun(chat) => tools::send(app, *chat, None),
             Action::Update => crate::update::run(app),
             Action::None => (),
         }

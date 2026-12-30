@@ -5,6 +5,7 @@ const toolbar = $("nav"), size = $("#size");
 const resetPromptScrollbar = overlayScrollbar(promptBox);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
 const px = value => value + "px";
+const openPicker = () => [toolPicker,quickPicker].find(p => p.visible());
 let width, height;
 let rect, gesture, tool = null, sending = false;
 const edits = [];
@@ -101,10 +102,10 @@ function layout() {
   }
   Object.assign(form.style, { left:px(left), top:px(top) });
   const below = innerHeight-top-fh-20;
-  for (const panel of [picker,$("#modelPicker")]) {
+  for (const panel of [picker,$("#toolPicker"),$("#modelPicker")]) {
     const above = top-20-(panel === picker ? toolbarBottom : 0);
     const up = above > below;
-    const compact = panel !== picker && Math.max(above,below) < 310;
+    const compact = panel.id === "modelPicker" && Math.max(above,below) < 310;
     panel.style.maxHeight = px(compact ? Math.min(innerHeight-24,365) : Math.min(421,Math.max(above,below)));
     panel.style.top = compact ? px((innerHeight-Math.min(innerHeight-24,365))/2-top) :
       up ? "auto" : "calc(100% + 8px)";
@@ -268,7 +269,7 @@ surface.onpointerdown = e => {
   e.preventDefault();
   $("#restore").hidden = true;
   if (!picker.hidden) { routes.close(); return; }
-  if (quickPicker.visible()) { quickPicker.close(); return; }
+  if (openPicker()) { openPicker().close(); return; }
   const inside = box.contains(e.target);
   if (tool && !inside) return;
   if (!tool && whole()) return;
@@ -365,7 +366,7 @@ document.onkeydown = e => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="r") {
     e.preventDefault();
-    if (quickPicker.visible()) quickPicker.close();
+    openPicker()?.close();
     if (ready && rect && !e.repeat && !gesture && !sending && !document.body.classList.contains("clear")) routes.resumeLast();
     return;
   }
@@ -376,13 +377,13 @@ document.onkeydown = e => {
   if (!gesture && (e.key === "F2" || (e.key === "Escape" && document.body.classList.contains("clear")))) {
     e.preventDefault();
     if (!picker.hidden) routes.close();
-    if (quickPicker.visible()) quickPicker.close();
+    openPicker()?.close();
     return toggleControls();
   }
   if (rect && !gesture && !form.hidden && !document.body.classList.contains("clear") &&
-      (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="k") {
+      (e.ctrlKey || e.metaKey) && ["k","t"].includes(e.key.toLowerCase())) {
     e.preventDefault();
-    if (!e.repeat) routes.open();
+    if (!e.repeat) (e.key.toLowerCase() === "k" ? routes.open : toolPicker.toggle)();
     return;
   }
   if (!picker.hidden) return routes.key(e);
@@ -390,12 +391,12 @@ document.onkeydown = e => {
       e.key === "Enter" && !e.shiftKey && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     if (!e.repeat) {
-      if (quickPicker.visible()) quickPicker.close();
+      openPicker()?.close();
       $("#askOnce").click();
     }
     return;
   }
-  if (quickPicker.visible()) return quickPicker.handle(e);
+  if (openPicker()) return openPicker().handle(e);
   if (e.key === "Escape") {
     if (e.repeat) return;
     if (gesture) return abortGesture();
@@ -444,8 +445,8 @@ async function submit(once) {
     }
     const strokes = edits.filter(edit => edit.line && visibleStroke(edit.line)).map(edit => edit.line);
     const redactions = edits.filter(edit => edit.mask).map(edit => clippedMask(edit.mask)).filter(Boolean);
-    const target = quick ? {quick} : routes.selection();
-    await invoke("submit", {selection:{rect:bounds(),strokes,redactions,scale:sx()},message,...target});
+    const target = quick ? {tool:toolPicker.id(),quick} : routes.selection();
+    await invoke("submit", {selection:{rect:bounds(),strokes,redactions,scale:sx()},message,target});
   } catch (error) {
     sending = $("#askOnce").disabled = $("#send").disabled = false;
     const alert = $("[role=alert]");
@@ -495,9 +496,9 @@ async function drawScreen(canvas) {
   draw(await invoke("pixels"));
 }
 async function initialize() {
-  let destinations,refresh,previous;
-  ({width,height,destinations,refresh,previous} = await invoke("metadata"));
-  routes.update(destinations);
+  let tools,tool,refresh,previous;
+  ({width,height,tools,tool,refresh,previous} = await invoke("metadata"));
+  toolPicker.load(tools,tool);
   const canvas = $("#screen");
   canvas.width = width;
   canvas.height = height;
@@ -518,7 +519,7 @@ async function initialize() {
   const screenBounds = canvas.getBoundingClientRect();
   await invoke("reveal", {loaded:true,viewport:[screenBounds.x,screenBounds.y,screenBounds.width,screenBounds.height,devicePixelRatio]});
   quickPicker.start();
-  if (refresh) routes.refresh(destinations);
+  if (refresh) routes.refresh(tools.find(t => t.id === "t3"));
 }
 initialize().catch(async () => {
   ready = false;

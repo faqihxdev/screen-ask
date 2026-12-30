@@ -1,7 +1,10 @@
 //! The session behind a shown reply, so a reply typed in ScreenAsk can continue it.
-use crate::{answer, delivery, notice, worker};
+use crate::{answer, delivery, notice, settings, tools, worker};
 use anyhow::Result;
-use std::sync::{Arc, Mutex};
+use std::{
+    borrow::Cow,
+    sync::{Arc, Mutex},
+};
 use t3_client::{Client, Launch, Update, expired};
 use tauri::{AppHandle, WebviewWindow};
 
@@ -11,13 +14,14 @@ pub enum Session {
         launch: Launch,
         quick: bool,
     },
+    Tool(Box<tools::Chat>),
     /// Stands in for a tool in `--check-ui`. Its first delivery fails.
     Test {
         failed: bool,
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Failure {
     NotSent,
     Expired,
@@ -25,10 +29,12 @@ pub enum Failure {
     Unconfirmed,
     /// Delivered, but the reply could not be read.
     Unchecked,
+    /// A command tool stopped with this error.
+    Stopped(String),
 }
 
 impl Failure {
-    pub fn text(self) -> (&'static str, &'static str) {
+    fn text(&self) -> (&'static str, &str) {
         match self {
             Self::NotSent => ("Couldn’t send", "Open T3 Code and try again."),
             Self::Expired => ("Connection expired", "Reconnect to send this."),
@@ -40,6 +46,7 @@ impl Failure {
                 "Couldn’t check the reply",
                 "Open the thread to check its progress.",
             ),
+            Self::Stopped(error) => ("Couldn’t finish", error),
         }
     }
 }
@@ -81,6 +88,13 @@ impl Session {
                     .wait_for_reply(&launch, quick)
                     .map_err(|_| Failure::Unchecked)
             }
+            Self::Tool(_) => {
+                delivered(self);
+                let Self::Tool(chat) = self else {
+                    unreachable!()
+                };
+                chat.turn(app, message)
+            }
             Self::Test { failed } => {
                 if message.is_some() && !std::mem::replace(failed, true) {
                     return Err(Failure::NotSent);
@@ -97,8 +111,35 @@ impl Session {
         }
     }
 
-    pub fn title(&self, status: &str) -> &'static str {
-        delivery::title(status)
+    pub fn title(&self, status: &str) -> Cow<'static, str> {
+        match self {
+            Self::Tool(chat) => chat.title(status).into(),
+            _ => delivery::title(status).into(),
+        }
+    }
+
+    pub fn explain<'a>(&self, failure: &'a Failure) -> (Cow<'static, str>, &'a str) {
+        let (title, body) = failure.text();
+        match (self, failure) {
+            (Self::Tool(_), Failure::Stopped(_)) => (self.title("failed"), body),
+            _ => (title.into(), body),
+        }
+    }
+
+    /// Stands in for a reply without text.
+    pub fn silent(&self) -> &'static str {
+        match self {
+            Self::Tool(_) => "The reply has no text.",
+            _ => "View the thread in T3 Code.",
+        }
+    }
+
+    /// The chat whose capture still needs an answer.
+    pub fn unanswered(&self) -> Option<&tools::Chat> {
+        match self {
+            Self::Tool(chat) if chat.capture.is_some() => Some(chat),
+            _ => None,
+        }
     }
 
     /// Whether a typed reply can continue the session after a turn that ended with `status`.
@@ -106,13 +147,23 @@ impl Session {
         match self {
             // T3 is waiting for an approval or an answer that only its own window can give.
             Self::T3 { .. } => status != "waiting",
+            Self::Tool(chat) => chat.accepts(),
             Self::Test { .. } => true,
+        }
+    }
+
+    /// Where Open leads. None when there is nothing to open.
+    pub fn opens(&self) -> Option<&str> {
+        match self {
+            Self::Tool(chat) => chat.opens().then_some(&chat.tool.name),
+            _ => Some("T3"),
         }
     }
 
     pub fn open(&self, app: &AppHandle) {
         match self {
             Self::T3 { launch, .. } => delivery::open(app, launch.link.clone()),
+            Self::Tool(chat) => chat.open(app),
             Self::Test { .. } => (),
         }
     }
@@ -127,14 +178,14 @@ impl Session {
                         .and_then(|mut c| c.settle_answer(launch))
                         .unwrap_or(false)
             }
-            Self::Test { .. } => false,
+            Self::Tool(_) | Self::Test { .. } => false,
         }
     }
 
     pub fn reopen(&self) -> Result<()> {
         match self {
             Self::T3 { launch, .. } => Client::open(false)?.reopen_answer(launch),
-            Self::Test { .. } => Ok(()),
+            Self::Tool(_) | Self::Test { .. } => Ok(()),
         }
     }
 }
@@ -161,23 +212,23 @@ pub struct Draft {
 }
 
 impl Draft {
-    fn failed(failure: Failure, message: Option<String>) -> Self {
-        let (title, hint) = failure.text();
+    fn failed(session: &Session, failure: &Failure, message: Option<String>) -> Self {
+        let (title, hint) = session.explain(failure);
         Self {
             phase: Phase::Failed,
             message,
-            note: if failure == Failure::Unchecked {
+            note: if *failure == Failure::Unchecked {
                 String::new()
             } else {
                 format!("{title}. {hint}")
             },
             button: match failure {
-                Failure::NotSent => "Retry",
+                Failure::NotSent | Failure::Stopped(_) => "Retry",
                 Failure::Expired => "Connect and retry",
                 Failure::Unconfirmed => "Send again",
                 Failure::Unchecked => "Check again",
             },
-            reconnect: failure == Failure::Expired,
+            reconnect: *failure == Failure::Expired,
         }
     }
 }
@@ -211,7 +262,13 @@ impl Conversation {
     /// None when the session takes no typed replies.
     pub fn draft(&self) -> Option<Draft> {
         let state = self.0.lock().unwrap();
-        state.accepts.then(|| state.draft.clone())
+        (state.accepts && state.session.unanswered().is_none()).then(|| state.draft.clone())
+    }
+
+    /// Whether the run that should have answered the capture failed.
+    pub fn stopped(&self) -> bool {
+        let state = self.0.lock().unwrap();
+        state.draft.phase == Phase::Failed && state.session.unanswered().is_some()
     }
 
     /// Claims the conversation for one turn, so a second click cannot send twice.
@@ -220,7 +277,11 @@ impl Conversation {
         if matches!(state.draft.phase, Phase::Sending | Phase::Working) {
             return Err("Still working");
         }
-        if !state.accepts || message.as_ref().is_some_and(|m| m.trim().is_empty()) {
+        let unanswered = state.session.unanswered().is_some();
+        if !state.accepts
+            || (unanswered && message.is_some())
+            || message.as_ref().is_some_and(|m| m.trim().is_empty())
+        {
             return Err("Type a reply to send");
         }
         state.draft = Draft {
@@ -257,8 +318,10 @@ impl Conversation {
                 state.accepts = state.session.accepts(&update.status);
                 Draft::default()
             }
-            Err(Failure::Unchecked) => Draft::failed(Failure::Unchecked, None),
-            Err(failure) => Draft::failed(*failure, draft.message),
+            Err(failure) => {
+                let message = draft.message.filter(|_| *failure != Failure::Unchecked);
+                Draft::failed(&state.session, failure, message)
+            }
         };
         result
     }
@@ -283,6 +346,11 @@ pub async fn reply(
     Ok(())
 }
 
+/// Switches the tool and picks one of its sessions. Ends in `checked`.
+pub fn check_card(window: &WebviewWindow) -> tauri::Result<()> {
+    window.eval(include_str!("check_card.js"))
+}
+
 /// Types into the reply box, sends twice and waits for the reply. Ends in `checked`.
 pub fn check(window: &WebviewWindow) -> tauri::Result<()> {
     let height = f64::from(window.inner_size()?.height) / window.scale_factor()?;
@@ -298,11 +366,14 @@ pub async fn checked(app: AppHandle, window: WebviewWindow, error: Option<String
         return;
     }
     if let Some(error) = error {
-        eprintln!("Reply box in {}: {error}", window.label());
+        eprintln!("{}: {error}", window.label());
         app.exit(12);
+    } else if window.label() == "capture" {
+        notice::converse(&app, &Conversation::new(Session::Test { failed: false }));
+        notice::show(&app, notice::Notice::plain("Second", "Queued reply"));
     } else if window.label() == "notice" {
         notice::resolve(app, window, false).await;
-    } else if crate::settings::create(&app).is_err() {
+    } else if settings::create(&app).is_err() {
         app.exit(9);
     }
 }
@@ -336,7 +407,8 @@ mod tests {
     #[test]
     fn a_failed_reply_keeps_its_text_and_says_whether_it_may_have_arrived() {
         let text = Some("And by train?".to_string());
-        let lost = Draft::failed(Failure::Unconfirmed, text.clone());
+        let session = conversation().session();
+        let lost = Draft::failed(&session, &Failure::Unconfirmed, text.clone());
         assert_eq!(lost.message, text);
         assert_eq!(
             lost.note,
@@ -344,7 +416,7 @@ mod tests {
         );
         assert_ne!(lost.button, "Retry");
         assert!(!lost.reconnect);
-        assert!(Draft::failed(Failure::Expired, text).reconnect);
+        assert!(Draft::failed(&session, &Failure::Expired, text).reconnect);
     }
 
     #[test]

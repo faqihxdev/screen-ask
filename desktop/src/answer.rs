@@ -12,7 +12,7 @@ use std::{
         atomic::{AtomicBool, Ordering::Relaxed},
     },
 };
-use t3_client::{Launch, QuickModel, Update};
+use t3_client::{QuickModel, Update};
 use tauri::{
     AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -40,6 +40,17 @@ struct Lifecycle {
     settled: bool,
 }
 
+#[derive(serde::Serialize)]
+pub struct Content {
+    model: String,
+    reply: Option<Reply>,
+    draft: Option<Draft>,
+    /// Where Open leads.
+    open: Option<String>,
+    /// The capture still needs an answer.
+    retry: bool,
+}
+
 #[derive(Clone, serde::Serialize)]
 pub struct Reply {
     title: String,
@@ -60,28 +71,30 @@ impl Answer {
     }
 
     fn finish(&self, update: Result<Update, Failure>) -> bool {
-        let (title, body, completed) = match update {
+        let session = self.conversation.session();
+        let mut success = false;
+        let (title, body, html) = match &update {
             Ok(u) => {
+                let body = u.answer.as_deref().filter(|s| !s.trim().is_empty());
                 let completed = u.status == "completed";
-                (
-                    if completed {
-                        "Quick answer"
-                    } else {
-                        self.conversation.session().title(&u.status)
-                    },
-                    u.answer,
-                    completed,
-                )
+                success = completed && body.is_some();
+                let title = if completed {
+                    "Quick answer".into()
+                } else {
+                    session.title(&u.status)
+                };
+                let body = body.unwrap_or(session.silent());
+                (title, body, markdown::render(body))
             }
-            Err(failure) => (failure.text().0, None, false),
+            Err(failure) => {
+                let (title, body) = session.explain(failure);
+                (title, body, markdown::plain(body))
+            }
         };
-        let body = body.filter(|s| !s.trim().is_empty());
-        let success = completed && body.is_some();
-        let body = body.unwrap_or_else(|| "Open the thread in T3 Code for details.".into());
         *self.result.lock().unwrap() = Some(Reply {
             title: title.into(),
-            html: markdown::render(&body),
-            body,
+            html,
+            body: body.into(),
         });
         success
     }
@@ -98,21 +111,22 @@ pub fn get(app: &AppHandle, window: &WebviewWindow) -> Result<Arc<Answer>, Strin
         .ok_or("Answer closed".into())
 }
 
-pub fn follow(app: &AppHandle, launch: Launch, monitor: Monitor, model: &QuickModel) {
+pub fn label(model: &QuickModel) -> String {
     let name = match model.model.as_str() {
         "claude-opus-5-5" => "Opus 5.5",
         "gemini-4-neon" => "Gemini 4 Neon",
         id => id,
     };
     let fast = model.options.get("fastMode").is_some_and(|v| v == true);
-    let job = Answer::new(
-        Session::T3 {
-            launch,
-            quick: true,
-        },
-        format!("{name}{}", if fast { " · Fast" } else { "" }),
-    );
-    let created = create(app, &monitor, &job).is_ok();
+    format!("{name}{}", if fast { " · Fast" } else { "" })
+}
+
+pub fn follow(app: &AppHandle, session: Session, monitor: &Monitor, model: String) {
+    let job = Answer::new(session, model);
+    let created = create(app, monitor, &job).is_ok();
+    if !created && matches!(job.conversation.session(), Session::Tool(_)) {
+        return notice::converse(app, &job.conversation);
+    }
     // Without a window the thread in the tool is the only place to read the reply.
     job.lifecycle.lock().unwrap().opened = !created;
     converse(app, &job);
@@ -136,11 +150,18 @@ fn refresh(app: &AppHandle, job: &Answer) -> bool {
 
 /// Runs the turn the conversation is claimed for and shows how it went.
 pub fn converse(app: &AppHandle, job: &Arc<Answer>) {
+    if job.conversation.session().unanswered().is_some() {
+        job.result.lock().unwrap().take();
+    }
     let result = job.conversation.run(app, || {
         refresh(app, job);
     });
-    if !matches!(result, Ok(_) | Err(Failure::Unchecked)) {
-        // Nothing was delivered, so bring back a window that closed in the meantime.
+    let failed = !matches!(result, Ok(_) | Err(Failure::Unchecked));
+    if failed {
+        if job.conversation.stopped() {
+            job.finish(result);
+        }
+        // The question has no answer yet, so bring back a window that closed in the meantime.
         if !refresh(app, job)
             && let Ok(screen) = capture::active_monitor(app)
         {
@@ -241,13 +262,16 @@ fn create(app: &AppHandle, monitor: &Monitor, job: &Arc<Answer>) -> anyhow::Resu
 }
 
 #[tauri::command]
-pub fn answer_content(
-    app: AppHandle,
-    window: WebviewWindow,
-) -> Result<(String, Option<Reply>, Option<Draft>), String> {
+pub fn answer_content(app: AppHandle, window: WebviewWindow) -> Result<Content, String> {
     let job = get(&app, &window)?;
     let reply = job.result.lock().unwrap().clone();
-    Ok((job.model.clone(), reply, job.conversation.draft()))
+    Ok(Content {
+        model: job.model.clone(),
+        reply,
+        draft: job.conversation.draft(),
+        open: job.conversation.session().opens().map(str::to_owned),
+        retry: job.conversation.stopped(),
+    })
 }
 
 #[tauri::command]
