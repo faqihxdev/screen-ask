@@ -1,0 +1,90 @@
+# Tools
+
+ScreenAsk sends a capture to one of these tools:
+
+| Tool | Id | How |
+| --- | --- | --- |
+| T3 Code | `t3` | Connects to the running app |
+| Claude Code | `claude` | Runs `claude -p` in the background |
+| Codex | `codex` | Runs `codex exec` in the background |
+| Antigravity | `antigravity` | Runs `agy -p` in the background |
+| Anything else | your own id | Runs the command you give it |
+
+Replies appear in ScreenAsk, and you can reply to them there. **Open** continues the session in the tool's own terminal or app.
+
+Runs use each tool's own permission settings. ScreenAsk adds no permission flags. A run that stops for approval shows as needing your input.
+
+## Settings file
+
+Settings opens from the tray or menu bar. Agents can edit the file directly:
+
+- Windows: `%APPDATA%\ScreenAsk\settings.json`
+- macOS: `~/Library/Application Support/ScreenAsk/settings.json`
+
+ScreenAsk reads it again before each capture, so changes apply without a restart.
+
+```json
+{
+  "default": "claude",
+  "folders": ["C:/Users/me/code/site", "C:/Users/me/code/api"],
+  "tools": {
+    "t3": { "enabled": true },
+    "claude": { "enabled": true },
+    "codex": { "enabled": false },
+    "gemini": {
+      "name": "Gemini CLI",
+      "new": ["gemini", "-p", "{prompt}\n\nThe screenshot is at {image}", "--output-format", "json"],
+      "output": "text"
+    }
+  }
+}
+```
+
+- `default`: the tool the capture card picks first.
+- `folders`: where command tools can run. Each capture can also go to Scratch, an empty folder ScreenAsk keeps.
+- `tools`: built-in ids need only `enabled`. Any field you set replaces the preset's.
+
+## Custom tools
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Shown in the capture card |
+| `new` | Command that starts a session |
+| `resume` | Command that continues one. Without it, replies have no reply box |
+| `open` | Command that opens a session in the tool's own terminal or app |
+| `output` | `text`, `jsonl`, `claude` or `codex` |
+| `models` | Models offered for Quick answers |
+
+Commands are arrays, run without a shell, in the chosen folder. Placeholders:
+
+| Placeholder | Value |
+| --- | --- |
+| `{prompt}` | What you typed |
+| `{image}` | Absolute path of the capture PNG |
+| `{folder}` | The folder the run uses |
+| `{session}` | Session id from an earlier run |
+| `{model}` | Model chosen for a Quick answer |
+
+An argument whose placeholder has no value, such as `{image}` in a typed reply, is dropped with the flag right before it when that flag starts with `-`.
+
+### Output
+
+- `text`: all of stdout is the reply.
+- `jsonl`: one JSON object per line. ScreenAsk keeps the last value of each key:
+  - `{"session": "abc"}` lets replies continue this session through `resume`.
+  - `{"text": "…"}` is the reply, in Markdown.
+  - `{"status": "completed" | "waiting" | "failed"}`, `completed` by default.
+  - `{"link": "https://…"}` is what **Open** opens when there is no `open` command.
+- `claude` and `codex` read those tools' own JSON output.
+
+A non-zero exit fails the run and shows the end of stderr.
+
+A wrapper script that prints `jsonl` connects any tool. Ask your agent to set one up with the [ScreenAsk skill](../skills/screenask/SKILL.md).
+
+## Check a tool
+
+```sh
+screenask --check-tool claude
+```
+
+This sends a small test image to the tool, prints the reply, and exits 0 when the reply arrives.

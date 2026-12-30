@@ -7,7 +7,7 @@ if ($IsWindows -and !$env:RUSTUP_TOOLCHAIN -and (rustup toolchain list) -match '
 $workspace = cargo metadata --format-version 1 --locked --no-deps | ConvertFrom-Json
 foreach ($package in $workspace.packages) {
     foreach ($dep in $package.dependencies | Where-Object path) {
-        if ($package.name -ne 'screenask' -or $dep.name -notin 'capture-core','t3-client') {
+        if ($package.name -ne 'screenask' -or $dep.name -notin 'capture-core','t3-client','agent-tools') {
             throw "Forbidden dependency $($package.name) -> $($dep.name). Compose features in desktop/src/main.rs."
         }
     }

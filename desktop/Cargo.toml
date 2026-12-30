@@ -9,6 +9,7 @@ perf = ["t3-client/perf"]
 [dependencies]
 capture-core = { path = "../capture-core" }
 t3-client = { path = "../t3-client" }
+agent-tools = { path = "../agent-tools" }
 tauri = { version = "2.13", features = ["tray-icon","image-png","macos-private-api","custom-protocol"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
