@@ -191,6 +191,7 @@ pub fn open_overlay(
     })
     .disable_drag_drop_handler()
     .build()?;
+    crate::linger::keep(&window);
     #[cfg(windows)]
     {
         disable_transitions(&window)?;

@@ -7,6 +7,7 @@ mod delivery;
 mod destinations;
 mod glass;
 mod icon;
+mod linger;
 mod markdown;
 mod menu;
 mod notice;

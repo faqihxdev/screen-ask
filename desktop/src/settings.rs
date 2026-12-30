@@ -131,6 +131,7 @@ pub fn create(app: &AppHandle) -> anyhow::Result<()> {
     })
     .disable_drag_drop_handler()
     .build()?;
+    crate::linger::keep(&window);
     glass::apply(&window);
     let corner = monitor.work_area().position;
     #[cfg(windows)]

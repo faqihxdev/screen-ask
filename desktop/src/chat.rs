@@ -734,6 +734,7 @@ fn open(app: &AppHandle, chat: &Arc<Chat>, monitor: Option<&Monitor>) -> Result<
     })
     .disable_drag_drop_handler()
     .build()?;
+    crate::linger::keep(&window);
     glass::apply(&window);
     let position = PhysicalPosition::new(place.x, place.y);
     #[cfg(windows)]
