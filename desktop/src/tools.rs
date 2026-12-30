@@ -114,7 +114,9 @@ impl Card {
     fn places(&self, app: &AppHandle, tool: &Tool) -> Destinations {
         let state = app.state::<State>();
         let sessions = state.sessions.lock().unwrap();
-        Destinations::for_tool(&self.folders, sessions.of(&tool.id))
+        let continues = tool.resume.is_some();
+        let sessions = sessions.of(&tool.id).filter(|_| continues);
+        Destinations::for_tool(&self.folders, sessions)
     }
 
     /// Checks what the page picked against what it was offered.
@@ -236,7 +238,10 @@ impl Chat {
         .map_err(stopped)
         .and_then(|reply| match reply.status {
             Status::Failed(error) => Err(Failure::Stopped(error)),
-            _ => Ok(reply),
+            _ => Ok(Reply {
+                session: reply.session.or(self.session.clone()),
+                ..reply
+            }),
         });
         if let Some(folder) = image.as_deref().and_then(Path::parent)
             && !result.as_ref().is_ok_and(|reply| reply.session.is_some())
@@ -252,7 +257,7 @@ impl Chat {
         self.link = reply.link.or(self.link.take());
         if let Some(session) = reply.session {
             let before = self.session.replace(session.clone());
-            if self.quick.is_none() {
+            if self.quick.is_none() && self.tool.resume.is_some() {
                 let saved = Saved {
                     tool: self.tool.id.clone(),
                     session,
@@ -290,8 +295,12 @@ impl Chat {
         command.is_some_and(|args| session.is_some() || !args.iter().any(needs))
     }
 
+    fn web_link(&self) -> Option<String> {
+        self.link.as_deref().and_then(markdown::web_url)
+    }
+
     pub fn opens(&self) -> bool {
-        self.command_opens(self.session.as_deref()) || self.link.is_some()
+        self.command_opens(self.session.as_deref()) || self.web_link().is_some()
     }
 
     pub fn open(&self, app: &AppHandle) {
@@ -303,10 +312,10 @@ impl Chat {
                 session.unwrap_or_default(),
             )
         } else {
-            let link = self.link.as_deref().and_then(markdown::web_url);
-            link.filter(|link| delivery::browse(link))
+            self.web_link()
+                .filter(|link| delivery::browse(link))
                 .map(drop)
-                .context("Its link is not a web address.")
+                .context("Its link didn’t open.")
         };
         if let Err(err) = result {
             let title = format!("Couldn’t open {}", self.tool.name);
@@ -404,6 +413,8 @@ mod tests {
         let mut plain = chat(serde_json::json!({"new": ["x"]}));
         plain.session = Some("s".into());
         assert!(!plain.opens() && !plain.accepts());
+        plain.link = Some("file:///C:/Windows/notepad.exe".into());
+        assert!(!plain.opens());
         plain.link = Some("https://example.com".into());
         assert!(plain.opens());
         assert!(chat(serde_json::json!({"new": ["x"], "open": ["x", "{folder}"]})).opens());

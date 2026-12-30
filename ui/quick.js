@@ -50,6 +50,7 @@ const quickPicker = (() => {
     const shortcut = " (Ctrl or ⌘ Enter)";
     if (!model) {
       send.title = "Choose a Quick answer model" + shortcut;
+      send.setAttribute("aria-label",send.title);
       return;
     }
     const {reasoning,speed,options,on,detail} = config(model);

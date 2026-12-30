@@ -81,7 +81,7 @@ pub fn preset(id: &str) -> Option<Tool> {
                 "{session}",
                 "{prompt}",
             ],
-            &["codex", "resume", "{session}"],
+            &["codex", "resume", "--", "{session}"],
             Output::Codex,
             &[],
         ),

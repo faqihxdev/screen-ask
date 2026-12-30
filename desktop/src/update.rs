@@ -44,6 +44,7 @@ fn check(app: &AppHandle, asked: bool) {
         None => block_on(download(app)),
     };
     if let (Ok(_), Some(file)) = (&found, stamp(app)) {
+        let _ = file.parent().map(fs::create_dir_all);
         let _ = fs::write(file, "checked");
     }
     let notice = match &found {
