@@ -23,13 +23,13 @@ Add this under `tools`, with the absolute path from `command -v <tool>` or `(Get
 }
 ```
 
-Everything the tool prints on stdout becomes the reply, and the reply has no reply box.
+Everything the tool prints on stdout becomes the reply, shown as it is printed. The chat has no reply box, because there is no session to continue.
 
 ## A wrapper script
 
 The scripts below connect Gemini CLI. For another tool, change the marked part. Save the script in a `tools` folder beside `settings.json`.
 
-A wrapper prints one JSON object per line: `session`, then `text`. Send anything else to stderr. Exit with the tool's own code when it fails, so ScreenAsk shows the error.
+A wrapper prints one JSON object per line: `session`, then `text`. If the tool can stream, print `{"delta": "…"}` for each piece of the reply as it comes, and `{"activity": "Running tests"}` for each step the tool reports, and flush every line. Send anything else to stderr. Exit with the tool's own code when it fails, so ScreenAsk shows the error.
 
 ### Windows: `gemini.ps1`
 

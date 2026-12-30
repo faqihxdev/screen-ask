@@ -12,7 +12,19 @@ ScreenAsk sends a capture to one of these tools:
 
 Pick the tool in the capture card, then where it goes: a new session in one of your folders or in Scratch, a reply to one of the tool's last 20 ScreenAsk sessions, or a Quick answer. The picker shows when more than one tool is on. T3 Code joins it once it is connected.
 
-Replies appear in ScreenAsk, and you can reply to them there. If a run fails, **Retry** sends the same capture again. **Open** continues the session in the tool's own terminal or app.
+Each session has a chat window that opens when you send. It shows the reply while it is written, with one line under it for what the agent is doing now. Type in the box below to go on. If a run fails, **Retry** sends the same question and capture again. **Open** continues the session in the tool's own terminal or app.
+
+When you reply to a session, the chat shows up to 200 of its last messages, including the ones you typed in the tool itself:
+
+| Tool | Text while it is written | Messages from |
+| --- | --- | --- |
+| T3 Code | A paragraph at a time | T3 Code |
+| Claude Code | A few words at a time | `~/.claude/projects` |
+| Codex | A message at a time, because `codex exec` sends no less | `~/.codex/sessions` |
+| Antigravity | A few words at a time | `~/.gemini/antigravity-cli` |
+| Anything else | As the command prints it | What you asked through ScreenAsk |
+
+ScreenAsk only reads those folders, and follows `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. If a tool changes how it saves sessions, the chat falls back to what you asked through ScreenAsk.
 
 Runs use each tool's own permission settings. ScreenAsk adds no permission flags. A run that stops for approval shows as needing your input.
 
@@ -74,10 +86,14 @@ An argument whose placeholder has no value, such as `{image}` in a typed reply, 
 
 ### Output
 
-- `text`: all of stdout is the reply.
-- `jsonl`: one JSON object per line. ScreenAsk keeps the last value of each key:
+- `text`: all of stdout is the reply. The chat shows it as the command prints it.
+- `jsonl`: one JSON object per line. These show progress in the chat:
+  - `{"delta": "…"}` adds text to the reply, in Markdown.
+  - `{"activity": "Reading notes.md"}` replaces the line that says what the agent is doing. An empty value removes it.
+
+  Of these, ScreenAsk keeps the last value:
   - `{"session": "abc"}` lets replies continue this session through `resume`.
-  - `{"text": "…"}` is the reply, in Markdown.
+  - `{"text": "…"}` is the whole reply, in Markdown. It replaces the deltas. Without it, the deltas are the reply.
   - `{"status": "completed" | "waiting" | "failed"}`, `completed` by default.
   - `{"link": "https://…"}` is what **Open** opens when there is no `open` command.
 - `claude`, `codex` and `antigravity` read those tools' own JSON output.
@@ -90,7 +106,9 @@ A wrapper script that prints `jsonl` connects any tool. Ask your agent to set on
 
 ScreenAsk keeps these in `%LOCALAPPDATA%\dev.faqihx.screenask` on Windows and `~/Library/Application Support/dev.faqihx.screenask` on macOS:
 
-- `captures`: the PNG of each run that has a session, so follow-ups can look at it again. Each one is in its own folder and is deleted after 3 days, at the next capture or start. A run without a session, or one that failed, deletes its PNG when it ends.
+- `captures`: the PNG of each run that has a session, so follow-ups can look at it again and the chat can show it. Each one is in its own folder and is deleted after 3 days, at the next capture or start. A run without a session, or one that failed, deletes its PNG when it ends. Captures sent to T3 Code are kept the same way, except those of Quick answers.
+- `chats`: for each session in `sessions.json`, your questions and the replies, so the chat has something to show when the tool keeps no history. They go when the session leaves that list. For T3 Code it only notes which capture belongs to which run, for 3 days.
+- `chat-window.json`: the size and position of the last chat window you moved.
 - `sessions.json`: the last 20 sessions of each tool that can resume, with their id, folder, time and the first line of your question. Quick answers are not listed.
 
 ## Check a tool
