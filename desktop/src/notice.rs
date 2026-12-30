@@ -73,6 +73,8 @@ impl Notice {
 pub struct Queue {
     items: VecDeque<Notice>,
     visible: bool,
+    /// The window exists and reports when it goes away.
+    built: bool,
     activate: bool,
     closing: bool,
 }
@@ -111,8 +113,10 @@ pub fn forget(app: &AppHandle, chat: &Arc<Chat>) {
     queue.items.push_front(shown);
     if close {
         queue.closing = true;
+        let built = queue.built;
         drop(queue);
-        if let Some(window) = app.get_webview_window("notice") {
+        // Otherwise `create` sees that it has to close.
+        if built && let Some(window) = app.get_webview_window("notice") {
             let _ = window.destroy();
         }
     }
@@ -139,7 +143,12 @@ pub fn resume(app: &AppHandle) {
     drop(queue);
     worker(app, |app| {
         if create(&app).is_err() {
-            app.state::<State>().notices.lock().unwrap().visible = false;
+            let state = app.state::<State>();
+            let mut queue = state.notices.lock().unwrap();
+            queue.visible = false;
+            if std::mem::take(&mut queue.closing) {
+                queue.items.pop_front();
+            }
         }
     });
 }
@@ -193,6 +202,14 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
             worker(&handle, |app| advance(&app));
         }
     });
+    let state = app.state::<State>();
+    let mut queue = state.notices.lock().unwrap();
+    queue.built = true;
+    let closing = queue.closing;
+    drop(queue);
+    if closing {
+        let _ = window.destroy();
+    }
     Ok(())
 }
 
@@ -312,6 +329,7 @@ fn advance(app: &AppHandle) {
     let (act, current) = {
         let mut queue = state.notices.lock().unwrap();
         queue.visible = false;
+        queue.built = false;
         queue.closing = false;
         (std::mem::take(&mut queue.activate), queue.items.pop_front())
     };

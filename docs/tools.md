@@ -89,7 +89,7 @@ An argument whose placeholder has no value, such as `{image}` in a typed reply, 
 - `text`: all of stdout is the reply. The chat shows it as the command prints it.
 - `jsonl`: one JSON object per line. These show progress in the chat:
   - `{"delta": "…"}` adds text to the reply, in Markdown.
-  - `{"activity": "Reading notes.md"}` replaces the line that says what the agent is doing. An empty value removes it.
+  - `{"activity": "Reading notes.md"}` replaces the line that says what the agent is doing. With an empty value it says "Working".
 
   Of these, ScreenAsk keeps the last value:
   - `{"session": "abc"}` lets replies continue this session through `resume`.

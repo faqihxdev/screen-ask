@@ -280,6 +280,9 @@ fn codex(lines: Lines) -> Vec<Message> {
 
 fn antigravity(lines: Lines) -> Vec<Message> {
     let message = |line: Vec<u8>| {
+        if !holds(&line, "\"USER_INPUT\"") && !holds(&line, "\"PLANNER_RESPONSE\"") {
+            return None;
+        }
         let record: Value = serde_json::from_slice(&line).ok()?;
         let content = record["content"].as_str()?;
         match record["type"].as_str()? {

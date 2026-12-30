@@ -88,7 +88,11 @@ impl<'a> Reader<'a> {
             }
             _ => {}
         }
-        self.reply.transcript = transcript(&self.transcript, &self.reply);
+        self.reply.transcript = match self.output {
+            // The last `text` takes the place of the deltas.
+            Output::Jsonl => self.reply.text.clone(),
+            _ => transcript(&self.transcript, &self.reply),
+        };
         self.reply
     }
 
@@ -479,7 +483,7 @@ mod tests {
 
         let (reply, ..) = read(
             Output::Jsonl,
-            "{\"delta\":\"draft\"}\n{\"text\":\"old\"}\n{\"text\":\"**done**\"}",
+            "{\"delta\":\"Draft: **done**\"}\n{\"text\":\"old\"}\n{\"text\":\"**done**\"}",
         );
         assert_eq!(reply.transcript.as_deref(), Some("**done**"));
     }

@@ -156,18 +156,18 @@ impl Client {
         sent
     }
 
-    /// Continues the launch's thread with text only.
-    pub fn send(&mut self, launch: &Launch, message: &str) -> Result<Launch> {
+    /// Continues a thread with text only.
+    pub fn send(&mut self, thread: &str, link: Option<&str>, message: &str) -> Result<Launch> {
         // As with attachments, a lost response may mean delivery succeeded.
         self.tool(
             "t3_thread_send",
-            json!({"threadId":launch.thread_id,"message":message}),
+            json!({"threadId":thread,"message":message}),
         )
         .and_then(|result| {
             let sent = launch_result(&result, None)?;
-            ensure!(sent.thread_id == launch.thread_id, "Unexpected thread");
+            ensure!(sent.thread_id == thread, "Unexpected thread");
             Ok(Launch {
-                link: sent.link.or_else(|| launch.link.clone()),
+                link: sent.link.or(link.map(str::to_owned)),
                 ..sent
             })
         })

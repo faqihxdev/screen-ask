@@ -56,7 +56,7 @@ function draw(chat) {
   }
   follow();
   const last = rows.get(chat.items.at(-1)?.id);
-  const status = !last?.agent ? "" : last.working ? "Working" : last.said || "Reply finished";
+  const status = last?.working ? "Working" : last?.said || (last?.agent ? "Reply finished" : "");
   if ($("#status").textContent !== status) $("#status").textContent = status;
   form.hidden = !chat.converses;
   ready = chat.ready;

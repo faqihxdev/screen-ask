@@ -122,7 +122,9 @@ fn typed_reply_continues_the_same_thread_once_and_waits_for_its_own_run() {
             {"type":"assistant_message","runId":"second","text":"40 minutes","position":4}]}),
         );
     });
-    let next = client.send(&launch, "And by train?").unwrap();
+    let next = client
+        .send(&launch.thread_id, launch.link.as_deref(), "And by train?")
+        .unwrap();
     assert_eq!(next.link.as_deref(), Some("link"));
     let update = client.wait_for_reply(&next, &mut |_| ()).unwrap();
     assert_eq!(update.text.as_deref(), Some("40 minutes"));
@@ -139,7 +141,10 @@ fn typed_reply_continues_the_same_thread_once_and_waits_for_its_own_run() {
             exchange(&server, "/mcp", response);
             server
         });
-        let error = client.send(&launch, "And by train?").err().unwrap();
+        let error = client
+            .send(&launch.thread_id, None, "And by train?")
+            .err()
+            .unwrap();
         assert!(error.is::<Unconfirmed>());
         let server = service.join().unwrap();
         server.set_nonblocking(true).unwrap();
@@ -233,7 +238,7 @@ fn completion_latency() {
     let service = thread::spawn(move || {
         let response = json!({"threadId":"t","runId":"r","timedOut":false,"status":"completed",
             "recentRuns":[{"runId":"r","status":"completed"}],
-            "items":[{"itemId":"a","runId":"r","type":"assistant_message","text":"Done"}]});
+            "items":[{"itemId":"a","runId":"r","position":1,"type":"assistant_message","text":"Done"}]});
         thread::sleep(Duration::from_millis(delay));
         let ready = Instant::now();
         let mut call = exchange(&server, "/mcp", response.clone());
@@ -372,7 +377,9 @@ fn history_pages_back_and_leaves_out_the_new_run() {
             &server,
             "/mcp",
             json!({"earlierPosition":5,"items":[
+                {"type":"assistant_message","runId":"a","position":4,"text":"\n\n"},
                 {"type":"assistant_message","runId":"a","position":5,"text":"Noon"},
+                {"type":"assistant_message","runId":"a","position":6,"text":"\n\nBy train."},
                 {"type":"user_message","runId":"r","position":7,"text":"New"}]}),
         );
         let earlier = exchange(
@@ -386,6 +393,6 @@ fn history_pages_back_and_leaves_out_the_new_run() {
     let (messages, cut) = client.history(&launch(), 200).unwrap();
     service.join().unwrap();
     let texts: Vec<_> = messages.iter().map(|m| (m.agent, &*m.text)).collect();
-    assert_eq!(texts, [(false, "When?"), (true, "Noon")]);
+    assert_eq!(texts, [(false, "When?"), (true, "Noon\n\nBy train.")]);
     assert!(!cut);
 }

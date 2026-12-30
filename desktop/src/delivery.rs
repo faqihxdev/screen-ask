@@ -167,6 +167,14 @@ impl Task {
         }
     }
 
+    fn link(&self) -> Option<&str> {
+        match (&self.launch, &self.to) {
+            (Some(launch), _) => launch.link.as_deref(),
+            (None, Destination::Reply(thread)) => thread.link.as_deref(),
+            _ => None,
+        }
+    }
+
     pub fn place(&self) -> String {
         match &self.to {
             Destination::Quick(model) => format!("Quick answer · {}", label(model)),
@@ -223,9 +231,9 @@ impl Task {
         if let Some(ask) = ask {
             let continued = self.thread().is_some();
             let request = self.submission(ask);
-            let launch = match (&request, &self.launch) {
+            let launch = match (&request, self.thread()) {
                 (Some(request), _) => client.launch(request),
-                (None, Some(launch)) => client.send(launch, &ask.text),
+                (None, Some(thread)) => client.send(thread, self.link(), &ask.text),
                 (None, None) => return Err(Failure::NotSent),
             }
             .map_err(failure)?;
@@ -287,7 +295,7 @@ impl Task {
     }
 
     pub fn open(&self, app: &AppHandle) {
-        open(app, self.launch.as_ref().and_then(|l| l.link.clone()));
+        open(app, self.link().map(str::to_owned));
     }
 
     pub fn settle(&self) -> bool {

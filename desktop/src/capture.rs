@@ -45,7 +45,7 @@ pub struct Metadata {
 }
 
 pub fn start(app: &AppHandle) {
-    if app.state::<State>().active.swap(true, Ordering::AcqRel) {
+    if app.state::<State>().active.swap(true, Ordering::SeqCst) {
         if let Some(window) = app.get_webview_window("capture") {
             let _ = window.set_focus();
         }
@@ -106,8 +106,9 @@ fn popups(app: &AppHandle, show: bool) -> bool {
 fn finish(app: &AppHandle) {
     let state = app.state::<State>();
     state.frame.lock().unwrap().take();
-    state.active.store(false, Ordering::Release);
+    state.active.store(false, Ordering::SeqCst);
     popups(app, true);
+    chat::resume(app);
     notice::resume(app);
 }
 

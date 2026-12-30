@@ -196,5 +196,5 @@ fn worker(app: &AppHandle, task: impl FnOnce(AppHandle) + Send + 'static) {
 }
 
 fn is_active(app: &AppHandle) -> bool {
-    app.state::<State>().active.load(Ordering::Acquire)
+    app.state::<State>().active.load(Ordering::SeqCst)
 }

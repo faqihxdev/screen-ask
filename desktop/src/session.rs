@@ -209,7 +209,7 @@ impl Session {
     /// Where Open leads while a turn runs, or after it. None when there is nothing to open.
     pub fn opens(&self, busy: bool) -> Option<&str> {
         match self {
-            Self::T3(task) => task.launch.as_ref().map(|_| "T3"),
+            Self::T3(task) => task.thread().map(|_| "T3"),
             Self::Tool(command) => command.opens(busy).then_some(&command.tool.name),
             Self::Test { .. } => Some("T3"),
         }

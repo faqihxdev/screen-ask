@@ -29,6 +29,8 @@ pub struct Chat {
     lifecycle: Mutex<Lifecycle>,
     /// The page knows there is something new and has not asked for it yet.
     told: AtomicBool,
+    /// Comes to the front once the capture is over.
+    held: AtomicBool,
     placed: Mutex<Option<Place>>,
 }
 
@@ -55,6 +57,8 @@ struct Turn {
     phase: Phase,
     /// The question is with the tool already, so only wait for the reply.
     waits: bool,
+    /// The session as this turn left it, to look for its own reply and not a later one.
+    sent: Option<Session>,
     reconnect: bool,
     text: String,
     activity: String,
@@ -119,6 +123,7 @@ impl Turn {
             ask,
             phase: Phase::Queued,
             waits: false,
+            sent: None,
             reconnect: false,
             text: String::new(),
             activity: String::new(),
@@ -211,7 +216,6 @@ impl Talk {
 
     /// The next turn to run. Ends the work when there is none.
     fn next(&mut self) -> Option<Job> {
-        let session = self.session.clone();
         let turn = self.turns.iter_mut().find(|t| t.phase == Phase::Queued);
         self.busy = turn.is_some();
         let turn = turn?;
@@ -223,8 +227,9 @@ impl Talk {
         };
         turn.activity.clear();
         turn.rev += 1;
+        let sent = turn.sent.as_ref().filter(|_| turn.waits);
         Some(Job {
-            session,
+            session: sent.unwrap_or(&self.session).clone(),
             ask: (!turn.waits).then(|| turn.ask.clone()),
             reconnect: std::mem::take(&mut turn.reconnect),
         })
@@ -239,6 +244,7 @@ impl Talk {
             Event::Activity(step) => turn.activity = step,
             Event::Delivered(session) => {
                 turn.phase = Phase::Working;
+                turn.sent = Some(session.clone());
                 self.session = session;
             }
             Event::History(messages, cut) => self.remember(messages, cut),
@@ -247,7 +253,12 @@ impl Talk {
 
     /// The tool's own history has the turns that ended here, and those made elsewhere.
     fn remember(&mut self, messages: Vec<Message>, cut: bool) {
-        let ended = |turn: &Turn| matches!(turn.phase, Phase::Done(_));
+        let ended = |turn: &Turn| {
+            matches!(
+                turn.phase,
+                Phase::Done(_) | Phase::Failed(Failure::Unchecked)
+            )
+        };
         let mut shown = Vec::new();
         for message in &self.history {
             shown.push((message.agent, message.text.trim()));
@@ -267,8 +278,12 @@ impl Talk {
     }
 
     fn finish(&mut self, session: Session, result: Result<Done, Failure>) {
-        self.session = session;
-        let Some(turn) = self.current() else { return };
+        let Some(turn) = self.turns.iter_mut().find(|turn| turn.running()) else {
+            return;
+        };
+        if !turn.waits {
+            self.session = session;
+        }
         turn.rev += 1;
         turn.phase = match result {
             Ok(done) => {
@@ -365,6 +380,7 @@ impl Chat {
             }),
             lifecycle: Mutex::default(),
             told: AtomicBool::default(),
+            held: AtomicBool::default(),
             placed: Mutex::default(),
         })
     }
@@ -442,6 +458,8 @@ fn join(app: &AppHandle, session: Session) -> Arc<Chat> {
         None => Chat::new(session),
     };
     chats.push(chat.clone());
+    // The menu waits for the main thread, which can be waiting for the chats.
+    drop(chats);
     if let Some(controls) = app.try_state::<Controls>() {
         let _ = controls.last_chat.set_enabled(true);
     }
@@ -465,6 +483,7 @@ pub fn send(app: &AppHandle, session: Session, ask: Ask, monitor: &Monitor) {
     let chat = join(app, session);
     let idle = chat.push(ask);
     chat.tell(app);
+    notice::forget(app, &chat);
     // Without a window, a notification says when the reply is there.
     let _ = open(app, &chat, Some(monitor));
     if idle {
@@ -660,15 +679,32 @@ fn place(app: &AppHandle, monitor: Option<&Monitor>) -> Result<(f64, Place)> {
     Ok((scale, first.fit(area, scale, &others)))
 }
 
+/// Gives the chat the keyboard, now or once the capture is over.
+fn front(app: &AppHandle, chat: &Chat) -> tauri::Result<()> {
+    chat.held.store(true, SeqCst);
+    if !is_active(app)
+        && chat.held.swap(false, SeqCst)
+        && let Some(window) = chat.window(app)
+    {
+        window.unminimize()?;
+        window.show()?;
+        window.set_focus()?;
+    }
+    Ok(())
+}
+
+/// Brings up the chats that waited for the capture to end.
+pub fn resume(app: &AppHandle) {
+    let chats = app.state::<State>().chats.lock().unwrap().clone();
+    for chat in chats.iter().filter(|chat| chat.held.load(SeqCst)) {
+        let _ = front(app, chat);
+    }
+}
+
 /// Shows the chat and gives it the keyboard.
 fn open(app: &AppHandle, chat: &Arc<Chat>, monitor: Option<&Monitor>) -> Result<()> {
-    if let Some(window) = chat.window(app) {
-        if !is_active(app) {
-            window.unminimize()?;
-            window.show()?;
-            window.set_focus()?;
-        }
-        return Ok(());
+    if chat.window(app).is_some() {
+        return Ok(front(app, chat)?);
     }
     let (scale, place) = place(app, monitor)?;
     chat.told.store(false, SeqCst);
@@ -773,12 +809,8 @@ pub async fn chat_ready(app: AppHandle, window: WebviewWindow) -> Result<(), Str
     let show = || {
         if crate::smoke_test() {
             check_window(&app, &window, chat)
-        } else if is_active(&app) {
-            // Shows once the capture is over.
-            Ok(())
         } else {
-            window.show()?;
-            window.set_focus()
+            front(&app, &chat)
         }
     };
     show().map_err(|e| e.to_string())
@@ -985,6 +1017,24 @@ mod tests {
     }
 
     #[test]
+    fn looking_again_asks_for_the_reply_of_that_turn() {
+        let sent = |failed| Session::Test { failed };
+        let mut talk = talk();
+        talk.next();
+        talk.apply(Event::Delivered(sent(true)));
+        talk.finish(sent(true), Err(Failure::Unchecked));
+        talk.turns.push(Turn::new(Ask::new("Tea?".into(), None)));
+        talk.next();
+        talk.apply(Event::Delivered(sent(false)));
+        talk.finish(sent(false), Err(Failure::Unchecked));
+        assert!(talk.retry(talk.turns[0].ask.id));
+        let job = talk.next().unwrap();
+        assert!(matches!(job.session, Session::Test { failed: true }));
+        talk.finish(job.session, Err(Failure::Unchecked));
+        assert!(matches!(talk.session, Session::Test { failed: false }));
+    }
+
+    #[test]
     fn history_replaces_what_ended_here_only_when_it_says_more() {
         let mut talk = talk();
         talk.next();
@@ -1010,6 +1060,14 @@ mod tests {
         talk.apply(Event::History(more, true));
         assert_eq!((talk.history.len(), talk.turns.len()), (3, 1));
         assert!(talk.cut && talk.current().is_some());
+        // The tool also has a turn whose reply could not be read here.
+        talk.finish(session(), Err(Failure::Unchecked));
+        talk.turns.push(Turn::new(Ask::new("Tea?".into(), None)));
+        talk.next();
+        let mut all = same();
+        all.extend([message(false, "And lunch?"), message(true, "Soup.")]);
+        talk.apply(Event::History(all, false));
+        assert_eq!((talk.history.len(), talk.turns.len()), (4, 1));
     }
 
     #[test]

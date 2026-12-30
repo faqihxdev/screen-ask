@@ -46,8 +46,9 @@ struct Written {
 
 impl Written {
     fn text(&self) -> String {
-        let messages: Vec<_> = self.messages.values().map(|text| text.trim()).collect();
-        messages.join("\n\n")
+        let texts = self.messages.values().map(|text| text.trim());
+        let texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
+        texts.join("\n\n")
     }
 
     fn update(self, status: String) -> Update {
@@ -191,9 +192,13 @@ impl Client {
                     continue;
                 }
                 let text = self.whole(&launch.thread_id, item)?;
+                let text = asked(&text).trim();
+                if agent && text.is_empty() {
+                    continue;
+                }
                 messages.push(Message {
                     agent,
-                    text: asked(&text).to_owned(),
+                    text: text.to_owned(),
                     run_id: item["runId"].as_str().map(str::to_owned),
                 });
             }
@@ -204,7 +209,18 @@ impl Client {
             args["beforePosition"] = data["earlierPosition"].clone();
         }
         messages.reverse();
-        Ok((messages, cut))
+        // Several texts in one turn read as one reply, as they do while they stream.
+        messages.dedup_by(|next, last| {
+            let same = next.agent && last.agent;
+            if same {
+                last.text.push_str("\n\n");
+                last.text.push_str(&next.text);
+            }
+            same
+        });
+        let older = messages.len().saturating_sub(most);
+        messages.drain(..older);
+        Ok((messages, cut || older > 0))
     }
 
     /// An item's text, read in parts when T3 cut it off.
@@ -248,7 +264,8 @@ impl Client {
 fn step(item: &Value) -> Option<Step> {
     let text = item["text"].as_str().unwrap_or_default();
     let tool = |name: &str, input| Some(Step::Tool(name.into(), input));
-    if item["status"] == "completed" {
+    // T3 leaves the status out once an item is done.
+    if item["status"] != "running" {
         return Some(Step::Thinking);
     }
     match item["type"].as_str()? {
@@ -318,7 +335,7 @@ mod tests {
             Some(Step::Tool("Edit".into(), json!({"path":"src/main.rs"})))
         );
         assert_eq!(item("future", "?"), None);
-        let done = json!({"type":"command_execution","status":"completed","commandInput":"ls"});
+        let done = json!({"type":"command_execution","commandInput":"ls"});
         assert_eq!(step(&done), Some(Step::Thinking));
         assert_eq!(asked(&quick_prompt("Why?")), "Why?");
     }
