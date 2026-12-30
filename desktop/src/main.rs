@@ -13,6 +13,7 @@ mod notice;
 #[cfg(feature = "perf")]
 mod perf;
 mod settings;
+mod update;
 
 use std::sync::{
     Mutex,
@@ -116,6 +117,8 @@ fn main() {
             capture::start(app)
         }))
         .plugin(tauri_plugin_autostart::init(Default::default(), None))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Ready::default())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _, event| {
@@ -152,6 +155,7 @@ fn main() {
                 );
             }
             settings::start(handle);
+            update::watch(handle);
             Ok(())
         })
         .build(context)

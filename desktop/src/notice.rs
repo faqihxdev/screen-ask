@@ -9,6 +9,7 @@ pub enum Action {
     Connect,
     Open(Option<String>),
     Retry(Box<t3_client::Submission>, bool, tauri::Monitor),
+    Update,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -263,6 +264,7 @@ fn advance(app: &AppHandle) {
             Action::Open(link) => delivery::open(app, link),
             Action::Connect => delivery::refresh(app, true),
             Action::Retry(req, auth, monitor) => delivery::send(app, *req, auth, monitor),
+            Action::Update => crate::update::run(app),
             Action::None => (),
         }
     }

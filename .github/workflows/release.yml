@@ -1,0 +1,75 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}
+jobs:
+  build:
+    permissions:
+      contents: write
+    strategy:
+      # Both systems add to one draft and one latest.json, so they take turns.
+      max-parallel: 1
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-latest
+            name: macOS
+            args: --target universal-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup update stable
+      - run: rustup default stable
+      - name: Compare the tag with the version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(cargo pkgid -p screenask)
+          version=v${version##*[@#]}
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match $version in desktop/Cargo.toml."
+            exit 1
+          fi
+      - run: npm install --global --ignore-scripts @tauri-apps/cli@2.13.1
+      - name: Import the macOS certificate
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 16)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          base64 --decode <<< "$CERTIFICATE" > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -f pkcs12 -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # The certificate's name.
+          APPLE_SIGNING_IDENTITY: ScreenAsk
+        with:
+          tauriScript: tauri
+          args: ${{ matrix.args }} -- --locked
+          tagName: v__VERSION__
+          releaseName: ScreenAsk __VERSION__
+          releaseDraft: true
+          generateReleaseNotes: true
+          # README.md links to these names. Without [arch], a second run would keep the first run's macOS signatures.
+          releaseAssetNamePattern: ScreenAsk-${{ matrix.name }}-[arch][setup][ext]
+          uploadUpdaterSignatures: false
