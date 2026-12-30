@@ -1,5 +1,5 @@
 "use strict";
-const PROMPT = "Set up ScreenAsk for me by following https://github.com/faqihxdev/screenask/blob/main/skills/screenask/SKILL.md";
+const PROMPT = "Set up ScreenAsk for me by following https://github.com/faqihxdev/screen-ask/blob/main/skills/screenask/SKILL.md";
 const native = window.__TAURI__.window.getCurrentWindow();
 const card = $("article"), content = $("#content");
 overlayScrollbar(content);
