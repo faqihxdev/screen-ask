@@ -211,7 +211,7 @@ impl Client {
         messages.reverse();
         // Several texts in one turn read as one reply, as they do while they stream.
         messages.dedup_by(|next, last| {
-            let same = next.agent && last.agent;
+            let same = next.agent && last.agent && next.run_id == last.run_id;
             if same {
                 last.text.push_str("\n\n");
                 last.text.push_str(&next.text);

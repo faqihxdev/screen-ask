@@ -67,6 +67,8 @@ pub struct Message {
     pub agent: bool,
     pub text: String,
     pub images: Vec<Image>,
+    /// The T3 run it belongs to.
+    pub run: Option<String>,
 }
 
 /// What a turn reports while it runs.
@@ -142,6 +144,14 @@ impl Session {
             Self::T3(task) => Some(record::key(tools::T3, task.thread()?)),
             Self::Tool(command) => command.key(),
             Self::Test { .. } => None,
+        }
+    }
+
+    /// The T3 run it follows.
+    pub fn run(&self) -> Option<&str> {
+        match self {
+            Self::T3(task) => Some(&task.launch.as_ref()?.run_id),
+            _ => None,
         }
     }
 
@@ -254,6 +264,7 @@ fn test(
             agent,
             text: text.into(),
             images,
+            run: None,
         };
         let history = vec![
             message(false, "When do we land?\nLocal time", vec![Image::Gone]),

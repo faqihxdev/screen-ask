@@ -279,11 +279,12 @@ impl Task {
         let messages = messages
             .into_iter()
             .map(|message| {
-                let run = message.run_id.filter(|_| !message.agent);
-                let image = run.and_then(|run| captures.remove(&run));
+                let run = message.run_id.as_ref().filter(|_| !message.agent);
+                let image = run.and_then(|run| captures.remove(run));
                 Message {
                     agent: message.agent,
                     text: message.text,
+                    run: message.run_id,
                     images: image
                         .map(|path| Image::found(app, path))
                         .into_iter()

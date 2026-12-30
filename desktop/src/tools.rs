@@ -246,6 +246,7 @@ impl Command {
             let messages = history.messages.into_iter().map(|message| Message {
                 agent: message.agent,
                 text: t3_client::asked(&message.text).to_owned(),
+                run: None,
                 images: message
                     .images
                     .into_iter()
@@ -265,11 +266,13 @@ impl Command {
                 agent: false,
                 text: turn.ask,
                 images: images.into_iter().collect(),
+                run: None,
             };
             let reply = turn.reply.map(|text| Message {
                 agent: true,
                 text,
                 images: Vec::new(),
+                run: None,
             });
             [Some(ask), reply].into_iter().flatten()
         });

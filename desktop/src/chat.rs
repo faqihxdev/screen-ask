@@ -252,13 +252,14 @@ impl Talk {
     }
 
     /// The tool's own history has the turns that ended here, and those made elsewhere.
-    fn remember(&mut self, messages: Vec<Message>, cut: bool) {
-        let ended = |turn: &Turn| {
-            matches!(
-                turn.phase,
-                Phase::Done(_) | Phase::Failed(Failure::Unchecked)
-            )
-        };
+    fn remember(&mut self, mut messages: Vec<Message>, cut: bool) {
+        let ended = |turn: &Turn| matches!(turn.phase, Phase::Done(_));
+        // A turn still without its reply shows its own state, and so not in the history too.
+        for turn in self.turns.iter().filter(|turn| !ended(turn)) {
+            if let Some(run) = turn.sent.as_ref().and_then(Session::run) {
+                messages.retain(|message| message.run.as_deref() != Some(run));
+            }
+        }
         let mut shown = Vec::new();
         for message in &self.history {
             shown.push((message.agent, message.text.trim()));
@@ -1017,21 +1018,46 @@ mod tests {
     }
 
     #[test]
-    fn looking_again_asks_for_the_reply_of_that_turn() {
-        let sent = |failed| Session::Test { failed };
+    fn a_turn_without_its_reply_is_followed_by_its_own_run() {
+        let sent = |run: &str| {
+            let mut task = delivery::Task::new(t3_client::Destination::New(None), "Dinner?");
+            task.launch = Some(t3_client::Launch {
+                thread_id: "t".into(),
+                run_id: run.into(),
+                link: None,
+            });
+            Session::T3(Box::new(task))
+        };
+        let message = |run: &str, agent, text: &str| Message {
+            agent,
+            text: text.into(),
+            images: Vec::new(),
+            run: Some(run.into()),
+        };
         let mut talk = talk();
         talk.next();
-        talk.apply(Event::Delivered(sent(true)));
-        talk.finish(sent(true), Err(Failure::Unchecked));
+        talk.apply(Event::Delivered(sent("a")));
+        talk.finish(sent("a"), Err(Failure::Unchecked));
         talk.turns.push(Turn::new(Ask::new("Tea?".into(), None)));
         talk.next();
-        talk.apply(Event::Delivered(sent(false)));
-        talk.finish(sent(false), Err(Failure::Unchecked));
-        assert!(talk.retry(talk.turns[0].ask.id));
+        talk.apply(Event::Delivered(sent("b")));
+        // Looking again just before the history arrives must not show the turn twice either.
+        for looks in [false, true] {
+            assert_eq!(talk.retry(talk.turns[0].ask.id), !looks);
+            let history = vec![
+                message("0", false, "Elsewhere"),
+                message("a", false, "Dinner?"),
+                message("a", true, "At"),
+            ];
+            talk.apply(Event::History(history, false));
+            assert_eq!((talk.history.len(), talk.turns.len()), (1, 2));
+        }
+        talk.finish(sent("b"), Err(Failure::Unchecked));
         let job = talk.next().unwrap();
-        assert!(matches!(job.session, Session::Test { failed: true }));
+        assert_eq!(job.session.run(), Some("a"));
         talk.finish(job.session, Err(Failure::Unchecked));
-        assert!(matches!(talk.session, Session::Test { failed: false }));
+        assert_eq!(talk.session.run(), Some("b"));
+        assert_eq!(talk.turns[0].phase, Phase::Failed(Failure::Unchecked));
     }
 
     #[test]
@@ -1051,6 +1077,7 @@ mod tests {
             agent,
             text: text.into(),
             images: Vec::new(),
+            run: None,
         };
         let same = || vec![message(false, "Dinner?"), message(true, "At 19:00.\n")];
         talk.apply(Event::History(same(), false));
@@ -1060,14 +1087,6 @@ mod tests {
         talk.apply(Event::History(more, true));
         assert_eq!((talk.history.len(), talk.turns.len()), (3, 1));
         assert!(talk.cut && talk.current().is_some());
-        // The tool also has a turn whose reply could not be read here.
-        talk.finish(session(), Err(Failure::Unchecked));
-        talk.turns.push(Turn::new(Ask::new("Tea?".into(), None)));
-        talk.next();
-        let mut all = same();
-        all.extend([message(false, "And lunch?"), message(true, "Soup.")]);
-        talk.apply(Event::History(all, false));
-        assert_eq!((talk.history.len(), talk.turns.len()), (4, 1));
     }
 
     #[test]
