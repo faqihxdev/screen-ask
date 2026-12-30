@@ -484,9 +484,9 @@ pub fn send(app: &AppHandle, session: Session, ask: Ask, monitor: &Monitor) {
     let chat = join(app, session);
     let idle = chat.push(ask);
     chat.tell(app);
-    notice::forget(app, &chat);
     // Without a window, a notification says when the reply is there.
     let _ = open(app, &chat, Some(monitor));
+    notice::forget(app, &chat);
     if idle {
         work(app, &chat);
     }
@@ -561,8 +561,8 @@ pub fn restore(app: &AppHandle, chat: Option<Arc<Chat>>) {
         }
         chat
     };
-    notice::forget(app, &chat);
     let _ = open(app, &chat, None);
+    notice::forget(app, &chat);
 }
 
 /// Position in physical pixels, size in logical ones, so the size survives a change of scale.
@@ -710,26 +710,30 @@ fn open(app: &AppHandle, chat: &Arc<Chat>, monitor: Option<&Monitor>) -> Result<
     let (scale, place) = place(app, monitor)?;
     chat.told.store(false, SeqCst);
     let title = format!("{} · ScreenAsk", chat.session().name());
-    let window = WebviewWindowBuilder::new(app, &chat.label, WebviewUrl::App("chat.html".into()))
-        .title(title)
-        .inner_size(place.width, place.height)
-        .min_inner_size(MIN.0, MIN.1)
-        .transparent(true)
-        .shadow(false)
-        .decorations(false)
-        .resizable(true)
-        .maximizable(false)
-        .focused(false)
-        .accept_first_mouse(true)
-        .visible(false)
-        .on_navigation(|url| {
-            matches!(
-                (url.scheme(), url.host_str()),
-                ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
-            ) && url.path() == "/chat.html"
-        })
-        .disable_drag_drop_handler()
-        .build()?;
+    let window = crate::awake(WebviewWindowBuilder::new(
+        app,
+        &chat.label,
+        WebviewUrl::App("chat.html".into()),
+    ))
+    .title(title)
+    .inner_size(place.width, place.height)
+    .min_inner_size(MIN.0, MIN.1)
+    .transparent(true)
+    .shadow(false)
+    .decorations(false)
+    .resizable(true)
+    .maximizable(false)
+    .focused(false)
+    .accept_first_mouse(true)
+    .visible(false)
+    .on_navigation(|url| {
+        matches!(
+            (url.scheme(), url.host_str()),
+            ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+        ) && url.path() == "/chat.html"
+    })
+    .disable_drag_drop_handler()
+    .build()?;
     glass::apply(&window);
     let position = PhysicalPosition::new(place.x, place.y);
     #[cfg(windows)]

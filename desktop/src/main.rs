@@ -184,6 +184,17 @@ fn main() {
     });
 }
 
+/// The check keeps its windows hidden, and WebKit slows hidden pages down. People see them shown.
+fn awake<'a, R: tauri::Runtime, M: Manager<R>>(
+    builder: tauri::WebviewWindowBuilder<'a, R, M>,
+) -> tauri::WebviewWindowBuilder<'a, R, M> {
+    if smoke_test() {
+        builder.background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+    } else {
+        builder
+    }
+}
+
 fn smoke_test() -> bool {
     std::env::args_os()
         .nth(1)

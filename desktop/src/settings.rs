@@ -110,24 +110,27 @@ pub fn create(app: &AppHandle) -> anyhow::Result<()> {
         Some(display) => display.inner().clone(),
         None => capture::active_monitor(app)?,
     };
-    let window =
-        WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-            .title("ScreenAsk Settings")
-            .inner_size(WIDTH, 560.)
-            .transparent(true)
-            .shadow(false)
-            .decorations(false)
-            .resizable(false)
-            .maximizable(false)
-            .visible(false)
-            .on_navigation(|url| {
-                matches!(
-                    (url.scheme(), url.host_str()),
-                    ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
-                ) && url.path() == "/settings.html"
-            })
-            .disable_drag_drop_handler()
-            .build()?;
+    let window = crate::awake(WebviewWindowBuilder::new(
+        app,
+        "settings",
+        WebviewUrl::App("settings.html".into()),
+    ))
+    .title("ScreenAsk Settings")
+    .inner_size(WIDTH, 560.)
+    .transparent(true)
+    .shadow(false)
+    .decorations(false)
+    .resizable(false)
+    .maximizable(false)
+    .visible(false)
+    .on_navigation(|url| {
+        matches!(
+            (url.scheme(), url.host_str()),
+            ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+        ) && url.path() == "/settings.html"
+    })
+    .disable_drag_drop_handler()
+    .build()?;
     glass::apply(&window);
     let corner = monitor.work_area().position;
     #[cfg(windows)]
