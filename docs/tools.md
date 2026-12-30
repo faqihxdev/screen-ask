@@ -33,7 +33,7 @@ ScreenAsk reads it again before each capture, so changes apply without a restart
     "codex": { "enabled": false },
     "gemini": {
       "name": "Gemini CLI",
-      "new": ["gemini", "-p", "{prompt}\n\nThe screenshot is at {image}", "--output-format", "json"],
+      "new": ["gemini", "-p", "{prompt}\n\nThe screenshot is at {image}"],
       "output": "text"
     }
   }
