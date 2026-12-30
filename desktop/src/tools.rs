@@ -227,22 +227,23 @@ impl Chat {
             Some(c) => c.message.clone(),
             None => message.unwrap_or_default().to_owned(),
         };
-        let result = agent_tools::run(&Request {
+        let request = Request {
             tool: &self.tool,
             folder: self.folder.as_deref(),
             session: self.session.as_deref(),
             prompt: &prompt,
             image: image.as_deref(),
             model: self.quick.as_deref().filter(|model| !model.is_empty()),
-        })
-        .map_err(stopped)
-        .and_then(|reply| match reply.status {
-            Status::Failed(error) => Err(Failure::Stopped(error)),
-            _ => Ok(Reply {
-                session: reply.session.or(self.session.clone()),
-                ..reply
-            }),
-        });
+        };
+        let result = agent_tools::run(&request, &mut |_| ())
+            .map_err(stopped)
+            .and_then(|reply| match reply.status {
+                Status::Failed(error) => Err(Failure::Stopped(error)),
+                _ => Ok(Reply {
+                    session: reply.session.or(self.session.clone()),
+                    ..reply
+                }),
+            });
         if let Some(folder) = image.as_deref().and_then(Path::parent)
             && !result.as_ref().is_ok_and(|reply| reply.session.is_some())
         {

@@ -1,0 +1,19 @@
+{"type":"event_msg","payload":{"type":"task_started"}}
+{"type":"event_msg","payload":{"type":"thread_settings_applied"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions"}]}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Run the shell command 'echo hello', then create a file named note.txt containing hi, then tell me in two sentences what a kestrel is."}]}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"01a2c666-44fd-7d70-91cd-1a69428a4c12","content":[{"type":"text","text":"Run the shell command 'echo hello', then create a file named note.txt containing hi, then tell me in two sentences what a kestrel is.","text_elements":[]}]}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"msg_030fd0ab3c7d409a016b34d6984f3087d2aaa6f17d2369dade","content":[{"type":"Text","text":"I’ll run `echo hello`, then create `note.txt` and verify its contents."}],"phase":"commentary"}}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"I’ll run `echo hello`, then create `note.txt` and verify its contents."}]}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution"}}}
+{"type":"event_msg","payload":{"type":"token_count"}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution"}}}
+{"type":"event_msg","payload":{"type":"token_count"}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"Reasoning"}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution"}}}
+{"type":"event_msg","payload":{"type":"token_count"}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"Reasoning"}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"msg_030fd0ab3c7d409a016b34d6aafe5487d29003a5d7006e09c1","content":[{"type":"Text","text":"`echo hello` printed `hello`. The write approval request failed, so I couldn’t create [note.txt](/work/note.txt).\n\nA kestrel is a small falcon that hunts insects and small animals. It often hovers in place while scanning the ground for prey."}],"phase":"final_answer"}}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"`echo hello` printed `hello`. The write approval request failed, so I couldn’t create [note.txt](/work/note.txt).\n\nA kestrel is a small falcon that hunts insects and small animals. It often hovers in place while scanning the ground for prey."}]}}
+{"type":"event_msg","payload":{"type":"token_count"}}
+{"type":"event_msg","payload":{"type":"task_complete"}}

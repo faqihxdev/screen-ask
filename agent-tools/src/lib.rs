@@ -3,8 +3,10 @@
 //! crate talks to it through t3-client and only reads `Settings::t3_enabled` here.
 
 mod command;
+mod history;
 mod output;
 mod presets;
+mod steps;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -16,7 +18,9 @@ use std::{
 };
 
 pub use command::{open, run};
+pub use history::{History, Message, history};
 use presets::{BUILT_IN, preset};
+pub use steps::{THINKING, WRITING, step};
 
 /// `settings.json`, the one file the Settings window and agents both edit.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -61,19 +65,19 @@ pub struct ToolEntry {
     pub extra: Map<String, Value>,
 }
 
-/// How a run's stdout becomes a reply.
+/// How a run's stdout becomes events and a reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Output {
     /// The whole of stdout is the reply. No session, so no follow-ups.
     Text,
-    /// ScreenAsk JSON lines: {"session"}, {"text"}, {"status"}, {"link"}. See docs/tools.md.
+    /// ScreenAsk JSON lines, such as {"delta"}, {"activity"} and {"text"}. See docs/tools.md.
     Jsonl,
-    /// `claude -p --output-format json`.
+    /// `claude -p --output-format stream-json`, or `json`.
     Claude,
     /// `codex exec --json`.
     Codex,
-    /// `agy -p --output-format json`.
+    /// `agy -p --output-format stream-json`, or `json`.
     Antigravity,
 }
 
@@ -215,6 +219,15 @@ pub struct Request<'a> {
     pub model: Option<&'a str>,
 }
 
+/// What a run reports while it works.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// More of the reply, in Markdown.
+    Delta(String),
+    /// The agent's current step, such as "Reading main.rs". Empty when there is none.
+    Activity(String),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
     Completed,
@@ -227,6 +240,8 @@ pub enum Status {
 pub struct Reply {
     pub status: Status,
     pub text: Option<String>,
+    /// The reply with everything the agent wrote before it.
+    pub transcript: Option<String>,
     pub session: Option<String>,
     pub link: Option<String>,
 }
