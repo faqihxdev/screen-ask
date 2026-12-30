@@ -194,6 +194,7 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
         ) && url.path() == "/notice.html"
     })
     .build()?;
+    crate::linger::keep(&window);
     crate::glass::apply(&window);
     #[cfg(windows)]
     window.set_position(position)?;
