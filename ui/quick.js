@@ -24,9 +24,8 @@ const quickPicker = (() => {
     const opus = key(model) === key(defaults);
     const neon = model.instance === "antigravity" && model.id === "gemini-4-neon";
     const reasoning = model.options.find(o => ["effort","reasoningEffort","thought_level","variant"].includes(o.id));
-    const speed = model.options.find(o => (o.id === "fastMode" && o.values.includes(true) &&
-      o.values.includes(false)) || (o.id === "serviceTier" &&
-      o.values.includes("priority") && o.values.includes("default")));
+    const speed = model.options.find(o => o.id === "serviceTier" &&
+      o.values.includes("priority") && o.values.includes("default"));
     const options = {};
     let detail = "";
     if (reasoning) {
@@ -36,11 +35,10 @@ const quickPicker = (() => {
     }
     let on = false;
     if (speed) {
-      const tier = speed.id === "serviceTier";
       const {id,values} = speed;
-      options[id] = [saved[id],opus ? true : speed.default,tier ? "default" : false].find(v => values.includes(v));
-      on = options[id] === (tier ? "priority" : true);
-      if (on) detail += (detail ? " · " : "") + (tier ? "Priority" : "Fast");
+      options[id] = [saved[id],speed.default,"default"].find(v => values.includes(v));
+      on = options[id] === "priority";
+      if (on) detail += (detail ? " · " : "") + "Priority";
     }
     return {reasoning,speed,options,on,detail};
   }
@@ -72,7 +70,6 @@ const quickPicker = (() => {
       effort.value = options[reasoning.id];
     }
     fast.hidden = !speed;
-    $("#fast span").textContent = speed?.id === "serviceTier" ? "Priority" : "Fast mode";
     fast.setAttribute("aria-checked",on);
   }
   function report(message) {
@@ -90,7 +87,7 @@ const quickPicker = (() => {
   effort.onchange = () => updateOption(config(current).reasoning,effort.value);
   fast.onclick = () => {
     const {speed,on} = config(current);
-    updateOption(speed,speed.id === "serviceTier" ? (on ? "default" : "priority") : !on);
+    updateOption(speed,on ? "default" : "priority");
   };
   const subtitle = model => [model.provider,config(model).detail].filter(Boolean).join(" · ");
   function note(text) {

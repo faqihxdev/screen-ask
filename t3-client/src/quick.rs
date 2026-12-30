@@ -72,7 +72,6 @@ impl Client {
                                         | "reasoningEffort"
                                         | "thought_level"
                                         | "variant"
-                                        | "fastMode"
                                         | "serviceTier"
                                 )
                             )

@@ -68,7 +68,7 @@ The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. Wh
 
 ### Quick answer
 
-Use the chevron beside **Quick answer** to search T3 models, starting with your favourites. ScreenAsk starts with **Claude Opus 5.5** at **High** with **Fast mode** on. Choose another model if that provider is unavailable. Reasoning and speed controls follow the selected provider’s capabilities. ScreenAsk remembers these preferences separately for each model and provider.
+Use the chevron beside **Quick answer** to search T3 models, starting with your favourites. ScreenAsk starts with **Claude Opus 5.5** at **High**. Choose another model if that provider is unavailable. Reasoning and speed controls follow the selected provider’s capabilities. ScreenAsk remembers these preferences separately for each model and provider.
 
 Quick answer always starts a fresh Scratch thread. It leaves your normal destination, T3 defaults and **Resume** history alone. ScreenAsk asks for a concise answer and automatically settles the thread after a successful reply. Opening it from the answer window keeps it active or reactivates it. Failed runs and requests for input stay active.
 

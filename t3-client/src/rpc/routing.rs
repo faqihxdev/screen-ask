@@ -177,7 +177,7 @@ fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
         assert_eq!(args["title"], "What time?");
         assert_eq!(
             args["modelSelection"],
-            json!({"instanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high","fastMode":true}})
+            json!({"instanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}})
         );
         assert!(args["message"].as_str().unwrap().ends_with("What time?"));
         for field in ["projectId", "threadId", "runtimeMode", "interactionMode"] {
@@ -196,10 +196,14 @@ fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
         }
     });
     let models = client.models("").unwrap();
-    let mut selection:crate::QuickModel=serde_json::from_value(json!({
-        "instanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high","fastMode":true}
-    })).unwrap();
+    let mut selection: crate::QuickModel = serde_json::from_value(json!({
+        "instanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}
+    }))
+    .unwrap();
     assert!(models[0].accepts(&selection));
+    selection.options.insert("fastMode".into(), true.into());
+    assert!(!models[0].accepts(&selection), "Fast mode is never offered");
+    selection.options.remove("fastMode");
     selection.instance_id = "antigravity".into();
     assert!(!models.iter().any(|m| m.accepts(&selection)));
     selection.instance_id = "claudeAgent".into();

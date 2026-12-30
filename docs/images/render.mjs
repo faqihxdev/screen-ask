@@ -63,14 +63,13 @@ async function overlay(browser) {
       thread("d", "Weekly brief", brief, 90),
     ];
     const effort = { id: "effort", values: ["low", "medium", "high", "xhigh"], default: "high" };
-    const fast = { id: "fastMode", values: [true, false], default: false };
     const model = (instance, provider, id, label, favorite, options) => ({ instance, provider, id, label, favorite, options });
     const models = [
-      model("claudeAgent", "Claude", "claude-opus-5-5", "Claude Opus 5.5", true, [effort, fast]),
+      model("claudeAgent", "Claude", "claude-opus-5-5", "Claude Opus 5.5", true, [effort]),
       model("antigravity", "Antigravity", "gemini-4-neon", "Gemini 4 Neon", true, [effort]),
       model("codex", "Codex", "gpt-6.3-astra", "GPT-6.3 Astra", false, [effort]),
-      model("claudeAgent", "Claude", "claude-haiku-5-5", "Claude Haiku 5.5", false, [effort, fast]),
-      model("claudeAgent", "Claude", "claude-sonnet-5-5", "Claude Sonnet 5.5", false, [effort, fast]),
+      model("claudeAgent", "Claude", "claude-haiku-5-5", "Claude Haiku 5.5", false, [effort]),
+      model("claudeAgent", "Claude", "claude-sonnet-5-5", "Claude Sonnet 5.5", false, [effort]),
     ];
     const w = Math.round(innerWidth * devicePixelRatio), h = Math.round(innerHeight * devicePixelRatio);
     window.__TAURI__ = { core: { invoke: async (cmd, args) => {
