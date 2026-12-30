@@ -26,10 +26,11 @@ Needs stable Rust, Node.js, PowerShell 7 and WebView2. Build with `cargo build -
 
 ## Ship
 
-Pull request into `main`, squash-merged once the `Check` workflow passes. Not released.
+Pull request into `main`, squash-merged once the `Check` workflow passes on Windows and macOS. Not released. The repository is public under the MIT license.
 
-- Hosted minutes are limited, so `Check` runs on macOS for a pull request and on Windows after the merge. Changes to Markdown or `docs/` alone skip it. `gh workflow run check.yml` runs both.
-- Run `check.ps1` on Windows before merging, which the commit hook does, and confirm the run on `main` after.
+- Changes to Markdown or `docs/` alone skip `Check`. `gh workflow run check.yml` runs it by hand.
+- Confirm the run on `main` after merging.
+- Pull requests from other people: read the diff before approving their workflow run.
 - Install: quit ScreenAsk from the tray or menu bar, then run `pwsh -File ./install.ps1` or `bash desktop/install-mac.sh`.
 - Live check: ScreenAsk starts in the tray or menu bar.
 - Roll back: check out the earlier commit and install it.
