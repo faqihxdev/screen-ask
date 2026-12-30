@@ -57,10 +57,10 @@ The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. Wh
 | Last area | Start a fresh capture on the same display and press **R** to select the area you last submitted. Review the new image and redraw any redactions before sending. |
 | Pen and redaction | Circle a detail with **Pen** or drag a solid black rectangle with **Redact**. Marks stay anchored as you adjust the crop. The curved arrow undoes the latest visible mark. |
 | Voice or keyboard | The prompt takes focus after selection. With Dictate running, hold **Caps Lock** to speak and release it to paste the transcript. |
-| Quick answer | Read a Markdown answer in a floating window. Move it by the header, resize it by the edges or copy an individual code block. **Open in T3** continues the conversation. |
+| Quick answer | Read a Markdown answer in a floating window. Move it by the header, resize it by the edges or copy an individual code block. Reply in the box below it to ask more, or continue with **Open in T3**. |
 | Follow-ups | After your first successful send, **Resume** or **Ctrl + R** (**Command + R** on macOS) selects the last thread you used through ScreenAsk. Review the destination, then press **Enter** to send. |
 | Projects and threads | Click **Scratch** to see recent T3 threads. Search with partial words in any order. For example, `tok bri` finds “Tokyo itinerary” in “Brief”. Choose a project for a new thread, or use the chevron to browse its threads. Going back restores your search and position. |
-| Background replies | A notification confirms delivery. Another previews the formatted reply or tells you when T3 needs input. **Expand** keeps a long reply open for reading, **Copy** copies the complete Markdown, and **Open** continues in T3 Code. |
+| Background replies | A notification confirms delivery. Another previews the formatted reply or tells you when T3 needs input. Type in its reply box to continue the same thread without leaving what you are doing. **Expand** keeps a long reply open for reading, **Copy** copies the complete Markdown, and **Open** continues in T3 Code. |
 | Delivery recovery | **Retry** keeps the image and prompt. If T3 doesn't confirm a follow-up, choose **Check thread** to see whether it arrived before sending it again. |
 
 ### Quick answer
@@ -123,10 +123,10 @@ Use **Refresh projects** to reload projects and threads immediately. The same me
 | Ctrl + R / Command + R | Select the last ScreenAsk thread while composing a question |
 | ↑ / ↓, then Enter | Choose a destination and return to the prompt |
 | → on a project | Browse its threads. Press Esc to return to all destinations. |
-| Shift + Enter | Insert a line break in the prompt |
+| Shift + Enter | Insert a line break in the prompt or a reply |
 | Ctrl + Enter / Command + Enter | Ask a one-off question in Scratch using the Quick answer model |
 | Enter | Send the question and selection to T3 Code |
-| Esc | Cancel a drag, close the picker, restore controls, leave a drawing tool, or collapse an expanded reply. Press again as needed to cancel or dismiss. |
+| Esc | Cancel a drag, close the picker, restore controls, leave a drawing tool or the reply box, or collapse an expanded reply. Press again as needed to cancel or dismiss. |
 
 ## Access and privacy
 
@@ -135,7 +135,7 @@ Use **Refresh projects** to reload projects and threads immediately. The same me
 - **Connection.** ScreenAsk pairs through the T3 CLI and stores the credential with Windows DPAPI or the macOS login Keychain. It requests `orchestration:read`, `orchestration:operate`, `settings:write`, and `source-control:write`. Revoke access in T3 Code under **Sharing & access**.
 - **Quick answers.** Model preferences are stored locally. ScreenAsk keeps the latest answer in memory until you quit. Settled conversations remain in T3. Answer windows hide during capture. Markdown images do not load remote content. Web links open only when selected.
 - **Updates.** Once a day, ScreenAsk asks GitHub for the latest version and downloads it when it is newer. It installs only when you choose **Restart**.
-- **Notifications.** Previews can show your prompt and the answer. A failed submission stays in memory until you retry, dismiss it, or quit. Quitting stops reply checks and leaves launched threads running.
+- **Notifications.** Previews can show your prompt and the answer. A failed submission or reply stays in memory until you retry, dismiss it, or quit. Quitting stops reply checks and leaves launched threads running.
 
 ## Windows performance
 

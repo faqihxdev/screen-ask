@@ -2,23 +2,40 @@
 const panel = $("article"), content = $("#markdown");
 const native = window.__TAURI__.window.getCurrentWindow();
 overlayScrollbar(content);
-let version = 0;
+const form = $(".reply");
+const box = replyBox(grow,() => window.refreshAnswer());
+let version = 0, shown, resized = false, room = 0;
 window.refreshAnswer = async () => {
   const current = ++version;
-  const [model,reply] = await invoke("answer_content");
+  const [model,reply,draft] = await invoke("answer_content");
   if (current !== version) return;
   $("#model").textContent = $("#model").title = model;
-  if (reply) {
-    $("#title").textContent = reply.title;
+  const fresh = !shown || reply?.body !== shown.body || reply?.title !== shown.title;
+  shown = reply;
+  if (reply && fresh) {
     renderMarkdown(content,reply.html);
+    content.scrollTop = 0;
     $("#copy").hidden = false;
-    copyFeedback($("#copy"),reply.body);
     $(".scroll-area").hidden = false;
     panel.classList.add("ready");
   }
-  const height = reply ? Math.max(192,content.scrollHeight + 136) : 100;
+  box.show(reply && draft);
+  const title = reply ? box.status() || reply.title : "Answering…";
+  if ($("#title").textContent !== title) $("#title").textContent = title;
+  if (!fresh) return;
+  room = form.hidden ? 0 : form.offsetHeight + 9;
+  if (resized) return;
+  const height = reply ? Math.max(192,content.scrollHeight + 136) + room : 100;
   await invoke("fit_answer",{height});
 };
+// A longer draft takes its space from the desktop, not from the answer.
+function grow() {
+  const extra = form.offsetHeight + 9 - room;
+  if (!room || extra <= 0) return;
+  room += extra;
+  if (innerHeight + extra <= 600) invoke("fit_answer",{height:innerHeight + extra}).catch(() => {});
+}
+copyFeedback($("#copy"),() => shown.body);
 const closeAnswer = open => invoke("close_answer",{open});
 $(".close").onclick = () => closeAnswer(false);
 $("#open").onclick = () => closeAnswer(true);
@@ -35,7 +52,7 @@ for (const [name,x,y] of [["North",0,-1],["South",0,1],["West",-1,0],["East",1,0
   if (x) edge.style.width = y ? "21px" : "11px";
   if (y) edge.style.height = x ? "21px" : "11px";
   edge.style.cursor = (y < 0 ? "n" : y ? "s" : "") + (x < 0 ? "w" : x ? "e" : "") + "-resize";
-  edge.onmousedown = e => { if (e.button === 0) native.startResizeDragging(name); };
+  edge.onmousedown = e => { if (e.button === 0) { resized = true; native.startResizeDragging(name); } };
   document.body.append(edge);
 }
 window.refreshAnswer();

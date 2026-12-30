@@ -12,6 +12,7 @@ mod menu;
 mod notice;
 #[cfg(feature = "perf")]
 mod perf;
+mod session;
 mod settings;
 mod update;
 
@@ -62,6 +63,8 @@ fn main() {
             notice::content,
             notice::resize,
             notice::resolve,
+            session::reply,
+            session::checked,
             settings::settings,
             settings::change_settings,
             settings::add_folders,

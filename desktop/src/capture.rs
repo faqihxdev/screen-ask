@@ -1,4 +1,8 @@
-use crate::{State, delivery, notice, settings, worker};
+use crate::{
+    State, delivery, notice,
+    session::{Conversation, Session},
+    settings, worker,
+};
 use anyhow::{Context, Result};
 use capture_core::{Frame, Selection};
 use std::sync::atomic::Ordering;
@@ -83,7 +87,11 @@ fn popups(app: &AppHandle, show: bool) -> bool {
     for (label, window) in app.webview_windows() {
         if label == "notice" || label.starts_with("answer-") {
             found = true;
-            let _ = if show { window.show() } else { window.hide() };
+            let _ = if show {
+                notice::present(&window)
+            } else {
+                window.hide()
+            };
         }
     }
     found
@@ -334,21 +342,15 @@ pub async fn reveal(
                     .eval(include_str!("../../perf/interact.js"))
                     .map_err(|e| e.to_string());
             }
-            notice::show(
-                &app,
-                notice::Notice::reply(
-                    "Test".into(),
-                    "**Synthetic** notification with `code`. ".repeat(40),
-                    None,
-                ),
-            );
+            let session = Session::Test { failed: false };
+            notice::converse(&app, &Conversation::new(session));
             notice::show(&app, notice::Notice::plain("Second", "Queued reply"));
-        } else if notice::content(app.clone(), window.clone())?.title == "Test" {
+        } else if notice::conversation(&app).is_some() {
             if !notice::check_resize(&window).await {
                 app.exit(5);
                 return Ok(());
             }
-            notice::resolve(app, window, false).await;
+            crate::session::check(&window).map_err(|e| e.to_string())?;
         } else if crate::answer::check(&app).is_err() {
             app.exit(6);
         }
@@ -357,11 +359,11 @@ pub async fn reveal(
     if window.label() == "notice" && crate::is_active(&app) {
         return Ok(());
     }
-    window.show().map_err(|e| e.to_string())?;
-    if window.label() == "capture" {
-        window.set_focus().map_err(|e| e.to_string())?;
+    if window.label() != "capture" {
+        return notice::present(&window).map_err(|e| e.to_string());
     }
-    Ok(())
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())
 }
 
 #[tauri::command]

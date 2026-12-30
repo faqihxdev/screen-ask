@@ -4,10 +4,12 @@
 <title>ScreenAsk · Quick answer</title>
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="markdown.css">
+<link rel="stylesheet" href="reply.css">
 <link rel="stylesheet" href="answer.css">
 <script defer src="common.js"></script>
 <script defer src="markdown.js"></script>
 <script defer src="scrollbar.js"></script>
+<script defer src="reply.js"></script>
 <script defer src="answer.js"></script>
 <body>
 <article class="panel" aria-labelledby="title">
@@ -20,7 +22,14 @@
   <div class="scroll-area" hidden><div class="markdown" id="markdown" tabindex="0" aria-label="Answer"></div></div>
   <footer>
     <button id="copy" hidden title="Copy full answer as Markdown"><svg><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span>Copy</span></button>
-    <button id="open" class="primary">Open in T3<svg><path d="M6 18 18 6M6 6h12v12"/></svg></button>
+    <button id="open">Open in T3<svg><path d="M6 18 18 6M6 6h12v12"/></svg></button>
   </footer>
+  <form class="reply" hidden>
+    <p id="note" role="alert" hidden></p>
+    <div class="field">
+      <div class="scroll-area"><textarea rows="1" placeholder="Reply" aria-label="Reply" title="Enter to send · Shift + Enter for newline" spellcheck="true"></textarea></div>
+      <button id="send" disabled><svg class="arrow"><path d="M12 20V4M5 11l7-7 7 7"/></svg><svg class="spinner"><path d="M12 3a9 9 0 1 1-9 9"/></svg><span></span></button>
+    </div>
+  </form>
 </article>
 </body></html>

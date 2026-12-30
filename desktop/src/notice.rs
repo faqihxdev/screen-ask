@@ -1,5 +1,9 @@
-use crate::{State, delivery, is_active, markdown, worker};
-use std::collections::VecDeque;
+use crate::{
+    State, delivery, is_active, markdown,
+    session::{Conversation, Draft, Failure, Session},
+    worker,
+};
+use std::{collections::VecDeque, sync::Arc};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
@@ -8,6 +12,7 @@ pub enum Action {
     None,
     Connect,
     Open(Option<String>),
+    Continue(Session),
     Retry(Box<t3_client::Submission>, bool, tauri::Monitor),
     Update,
 }
@@ -19,11 +24,15 @@ pub struct Content {
     label: String,
     sticky: bool,
     html: Option<String>,
+    draft: Option<Draft>,
+    /// Others are waiting for this one to close.
+    queued: bool,
 }
 
 pub struct Notice {
     content: Content,
     action: Action,
+    conversation: Option<Arc<Conversation>>,
 }
 impl Notice {
     pub fn new(
@@ -39,16 +48,26 @@ impl Notice {
                 label: label.into(),
                 sticky: matches!(action, Action::Retry(..) | Action::Connect),
                 html: None,
+                draft: None,
+                queued: false,
             },
             action,
+            conversation: None,
         }
     }
     pub fn plain(title: impl Into<String>, body: impl Into<String>) -> Self {
         Self::new(title, body, "", Action::None)
     }
-    pub fn reply(title: String, body: String, link: Option<String>) -> Self {
-        let mut notice = Self::new(title, body, "Open", Action::Open(link));
-        notice.content.html = Some(markdown::render(&notice.content.body));
+    fn follow_up(conversation: &Arc<Conversation>, title: &str, body: &str) -> Self {
+        let action = Action::Continue(conversation.session());
+        Self {
+            conversation: Some(conversation.clone()),
+            ..Self::new(title, body, "Open", action)
+        }
+    }
+    fn reply(conversation: &Arc<Conversation>, title: &str, body: &str) -> Self {
+        let mut notice = Self::follow_up(conversation, title, body);
+        notice.content.html = Some(markdown::render(body));
         notice
     }
 }
@@ -58,6 +77,7 @@ pub struct Queue {
     items: VecDeque<Notice>,
     visible: bool,
     activate: bool,
+    closing: bool,
 }
 
 pub fn show(app: &AppHandle, notice: Notice) {
@@ -67,7 +87,69 @@ pub fn show(app: &AppHandle, notice: Notice) {
         .unwrap()
         .items
         .push_back(notice);
+    refresh(app);
     resume(app);
+}
+
+fn refresh(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("notice") {
+        let _ = window.eval("window.refreshNotice?.()");
+    }
+}
+
+/// Runs the turn the conversation is claimed for and shows how it went.
+pub fn converse(app: &AppHandle, conversation: &Arc<Conversation>) {
+    let result = conversation.run(app, || refresh(app));
+    let notice = match &result {
+        Ok(update) => {
+            let title = conversation.session().title(&update.status);
+            match &update.answer {
+                Some(body) => Notice::reply(conversation, title, body),
+                None => Notice::follow_up(conversation, title, "View the thread in T3 Code."),
+            }
+        }
+        Err(failure) => {
+            let (title, body) = failure.text();
+            Notice::follow_up(conversation, title, body)
+        }
+    };
+    {
+        let state = app.state::<State>();
+        let mut queue = state.notices.lock().unwrap();
+        let open = queue.visible && !queue.closing;
+        let current = queue.items.front_mut().filter(|n| {
+            open && n
+                .conversation
+                .as_ref()
+                .is_some_and(|c| Arc::ptr_eq(c, conversation))
+        });
+        let Some(current) = current else {
+            drop(queue);
+            return show(app, notice);
+        };
+        // The reply being answered stays readable when the answer to it was not delivered.
+        if matches!(result, Ok(_) | Err(Failure::Unchecked)) {
+            *current = notice;
+        }
+    }
+    refresh(app);
+}
+
+pub fn conversation(app: &AppHandle) -> Option<Arc<Conversation>> {
+    let state = app.state::<State>();
+    let queue = state.notices.lock().unwrap();
+    queue.items.front()?.conversation.clone()
+}
+
+/// Shows a window without taking the keyboard from the app in use. tao forgets
+/// `focused(false)` once a window exists, so a plain `show` would activate it.
+pub fn present(window: &WebviewWindow) -> tauri::Result<()> {
+    if window.is_visible()? {
+        return Ok(());
+    }
+    window.set_focusable(false)?;
+    window.show()?;
+    window.set_focusable(true)
 }
 
 pub fn resume(app: &AppHandle) {
@@ -110,6 +192,7 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
         .resizable(false)
         .skip_taskbar(true)
         .focused(false)
+        .accept_first_mouse(true)
         .always_on_top(true)
         .visible(false)
         .on_navigation(|url| {
@@ -210,7 +293,11 @@ pub fn content(app: AppHandle, window: WebviewWindow) -> Result<Content, String>
     let state = app.state::<State>();
     let queue = state.notices.lock().unwrap();
     let n = queue.items.front().ok_or("Missing notification")?;
-    Ok(n.content.clone())
+    Ok(Content {
+        draft: n.conversation.as_ref().and_then(|c| c.draft()),
+        queued: queue.items.len() > 1,
+        ..n.content.clone()
+    })
 }
 
 pub fn showing_reply(app: &AppHandle) -> bool {
@@ -228,7 +315,12 @@ pub async fn resolve(app: AppHandle, window: WebviewWindow, act: bool) {
     if window.label() != "notice" {
         return;
     }
-    app.state::<State>().notices.lock().unwrap().activate = act;
+    {
+        let state = app.state::<State>();
+        let mut queue = state.notices.lock().unwrap();
+        queue.activate = act;
+        queue.closing = true;
+    }
     let _ = window.destroy();
 }
 
@@ -257,11 +349,13 @@ fn advance(app: &AppHandle) {
     let (act, current) = {
         let mut queue = state.notices.lock().unwrap();
         queue.visible = false;
+        queue.closing = false;
         (std::mem::take(&mut queue.activate), queue.items.pop_front())
     };
     if act && let Some(n) = current {
         match n.action {
             Action::Open(link) => delivery::open(app, link),
+            Action::Continue(session) => session.open(app),
             Action::Connect => delivery::refresh(app, true),
             Action::Retry(req, auth, monitor) => delivery::send(app, *req, auth, monitor),
             Action::Update => crate::update::run(app),
@@ -278,7 +372,8 @@ mod tests {
     #[test]
     fn only_reply_notices_render_markdown_and_keep_the_original_for_copy() {
         let body = "**Tokyo** at `17:30`\n\n[Info](https://example.com) <script>bad()</script>";
-        let reply = Notice::reply("T3 replied".into(), body.into(), None);
+        let conversation = Conversation::new(Session::Test { failed: false });
+        let reply = Notice::reply(&conversation, "T3 replied", body);
         assert_eq!(reply.content.body, body);
         let html = reply.content.html.unwrap();
         assert!(html.contains("<strong>Tokyo</strong>"));
