@@ -40,6 +40,7 @@
     use("T3 Code");
     target({ tool: "t3", project: null, thread: null });
     expect("T3 Code", promptBox.placeholder === "Ask T3 about this selection…" && $("#chooseModel").offsetWidth);
+    expect("model label", $("#askOnce").ariaLabel === $("#askOnce").title);
     invoke("checked");
   } catch (error) {
     invoke("checked", { error: String(error) });

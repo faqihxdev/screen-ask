@@ -52,12 +52,14 @@ ScreenAsk reads it again before each capture, so changes apply without a restart
 | --- | --- |
 | `name` | Shown in the capture card |
 | `new` | Command that starts a session |
-| `resume` | Command that continues one. Without it, replies have no reply box |
+| `resume` | Command that continues one. Without it, replies have no reply box and the capture card lists no sessions |
 | `open` | Command that opens a session in the tool's own terminal or app. ScreenAsk opens a terminal only for the built-in commands, so start one here if the tool needs it |
 | `output` | `text`, `jsonl`, `claude`, `codex` or `antigravity` |
 | `models` | Models offered for Quick answers. Without it, there is one entry for the tool's own default |
 
-Commands are arrays, run without a shell, in the chosen folder. Placeholders:
+Commands are arrays, run without a shell, in the chosen folder. On Windows, npm and Scoop launchers work because ScreenAsk starts the program behind them. Other `.cmd` and `.bat` files are refused, because they can run parts of your question as commands. Use the program itself or a PowerShell script.
+
+Placeholders:
 
 | Placeholder | Value |
 | --- | --- |
@@ -89,7 +91,7 @@ A wrapper script that prints `jsonl` connects any tool. Ask your agent to set on
 ScreenAsk keeps these in `%LOCALAPPDATA%\dev.faqihx.screenask` on Windows and `~/Library/Application Support/dev.faqihx.screenask` on macOS:
 
 - `captures`: the PNG of each run that has a session, so follow-ups can look at it again. Each one is in its own folder and is deleted after 3 days, at the next capture or start. A run without a session, or one that failed, deletes its PNG when it ends.
-- `sessions.json`: the last 20 sessions of each tool, with their id, folder, time and the first line of your question. Quick answers are not listed.
+- `sessions.json`: the last 20 sessions of each tool that can resume, with their id, folder, time and the first line of your question. Quick answers are not listed.
 
 ## Check a tool
 
