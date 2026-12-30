@@ -2,6 +2,7 @@
 
 mod answer;
 mod capture;
+mod check_tool;
 mod delivery;
 mod destinations;
 mod glass;
@@ -32,6 +33,12 @@ struct State {
 }
 
 fn main() {
+    // Before the single-instance plugin, which would start a capture in the running app.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "--check-tool") {
+        let id = args.next().unwrap_or_default();
+        std::process::exit(check_tool::run(&id.to_string_lossy()));
+    }
     #[cfg(feature = "perf")]
     let start = std::time::Instant::now();
     let builder = tauri::Builder::default()
