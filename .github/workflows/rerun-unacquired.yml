@@ -1,0 +1,32 @@
+name: Rerun unacquired jobs
+on:
+  workflow_run:
+    workflows: [Check, Release]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  rerun:
+    # GitHub cancels a job after about 15 minutes when no hosted runner picks it up, which happens on macOS under load.
+    if: github.event.workflow_run.run_attempt < 3 && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Rerun jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          unacquired=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --paginate --jq '
+            .jobs[]
+            | select(.conclusion == "cancelled" and ((.runner_id // 0) == 0))
+            | select((.completed_at | fromdateiso8601) - (.created_at | fromdateiso8601) >= 840)
+            | .name')
+          if [ -z "$unacquired" ]; then
+            echo "No unacquired jobs."
+            exit 0
+          fi
+          printf 'Never got a runner:\n%s\n' "$unacquired"
+          gh api --method POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
