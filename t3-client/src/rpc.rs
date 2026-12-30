@@ -85,7 +85,7 @@ impl Client {
                 .clone()
                 .context("Connect from the ScreenAsk menu.")?
         };
-        let hello=client.rpc("initialize",json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ScreenAsk","version":"2.0.0"}}))?;
+        let hello=client.rpc("initialize",json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ScreenAsk","version":"0.1.0"}}))?;
         client.version = Some(field(&hello, "protocolVersion")?.into());
         client.rpc("notifications/initialized", json!({}))?;
         if connect {
