@@ -168,25 +168,19 @@ async function still(browser) {
   return png;
 }
 
-// Pastes the layers onto one canvas, in the browser, so no image library is needed.
+// Lays the screenshots out at their own pixel size and photographs them, so no image library is needed.
 async function compose(browser, width, height, layers) {
-  const page = await browser.newPage();
-  const url = await page.evaluate(async ({ width, height, layers }) => {
-    const canvas = Object.assign(document.createElement("canvas"), { width, height });
-    const ctx = canvas.getContext("2d");
-    for (const [src, x, y] of layers) {
-      const image = new Image();
-      image.src = src;
-      await image.decode();
-      ctx.drawImage(image, x, y);
-    }
-    return canvas.toDataURL("image/png");
-  }, { width, height, layers: layers.map(([png, x, y]) => [`data:image/png;base64,${png.toString("base64")}`, x, y]) });
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+  const images = layers.map(([png, x, y]) =>
+    `<img style="position:absolute;left:${x}px;top:${y}px" src="data:image/png;base64,${png.toString("base64")}">`);
+  await page.setContent(`<body style="margin:0">${images.join("")}</body>`);
+  await page.evaluate(() => Promise.all([...document.images].map((image) => image.decode())));
+  const png = await page.screenshot();
   await page.close();
-  return Buffer.from(url.split(",")[1], "base64");
+  return png;
 }
 
-// Pixels with straight alpha, so a re-encoded file that looks the same counts as unchanged.
+// GPU drawing can move a pixel by one level between runs, which is not a change worth committing.
 async function same(browser, a, b) {
   const page = await browser.newPage();
   const result = await page.evaluate(async (sources) => {
@@ -201,7 +195,7 @@ async function same(browser, a, b) {
       pixels.push([image.width, image.height, ctx.getImageData(0, 0, image.width, image.height).data]);
     }
     const [[w1, h1, p1], [w2, h2, p2]] = pixels;
-    return w1 === w2 && h1 === h2 && p1.every((v, i) => v === p2[i]);
+    return w1 === w2 && h1 === h2 && p1.every((v, i) => Math.abs(v - p2[i]) <= 1);
   }, [a, b].map((png) => `data:image/png;base64,${png.toString("base64")}`));
   await page.close();
   return result;
