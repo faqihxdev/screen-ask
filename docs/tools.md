@@ -42,7 +42,7 @@ ScreenAsk reads it again before each capture, so changes apply without a restart
 
 - `default`: the tool the capture card picks first.
 - `folders`: where command tools can run. Each capture can also go to Scratch, an empty folder ScreenAsk keeps.
-- `tools`: built-in ids need only `enabled`. Any field you set replaces the preset's.
+- `tools`: built-in ids need only `enabled`. Any field you set replaces the preset's. A listed tool is on unless `enabled` is `false`.
 
 ## Custom tools
 
@@ -51,8 +51,8 @@ ScreenAsk reads it again before each capture, so changes apply without a restart
 | `name` | Shown in the capture card |
 | `new` | Command that starts a session |
 | `resume` | Command that continues one. Without it, replies have no reply box |
-| `open` | Command that opens a session in the tool's own terminal or app |
-| `output` | `text`, `jsonl`, `claude` or `codex` |
+| `open` | Command that opens a session in the tool's own terminal or app. ScreenAsk opens a terminal only for the built-in commands, so start one here if the tool needs it |
+| `output` | `text`, `jsonl`, `claude`, `codex` or `antigravity` |
 | `models` | Models offered for Quick answers |
 
 Commands are arrays, run without a shell, in the chosen folder. Placeholders:
@@ -61,11 +61,12 @@ Commands are arrays, run without a shell, in the chosen folder. Placeholders:
 | --- | --- |
 | `{prompt}` | What you typed |
 | `{image}` | Absolute path of the capture PNG |
+| `{image_dir}` | The folder that holds the capture PNG |
 | `{folder}` | The folder the run uses |
 | `{session}` | Session id from an earlier run |
 | `{model}` | Model chosen for a Quick answer |
 
-An argument whose placeholder has no value, such as `{image}` in a typed reply, is dropped with the flag right before it when that flag starts with `-`.
+An argument whose placeholder has no value, such as `{image}` in a typed reply, is dropped with the flag right before it when that flag starts with `-`. An argument that also holds `{prompt}` stays, and loses only the line with the missing value.
 
 ### Output
 
@@ -75,9 +76,9 @@ An argument whose placeholder has no value, such as `{image}` in a typed reply, 
   - `{"text": "…"}` is the reply, in Markdown.
   - `{"status": "completed" | "waiting" | "failed"}`, `completed` by default.
   - `{"link": "https://…"}` is what **Open** opens when there is no `open` command.
-- `claude` and `codex` read those tools' own JSON output.
+- `claude`, `codex` and `antigravity` read those tools' own JSON output.
 
-A non-zero exit fails the run and shows the end of stderr.
+A non-zero exit fails the run and shows the tool's own error message, or the end of stderr. A run stops after 30 minutes.
 
 A wrapper script that prints `jsonl` connects any tool. Ask your agent to set one up with the [ScreenAsk skill](../skills/screenask/SKILL.md).
 
@@ -87,4 +88,4 @@ A wrapper script that prints `jsonl` connects any tool. Ask your agent to set on
 screenask --check-tool claude
 ```
 
-This sends a small test image to the tool, prints the reply, and exits 0 when the reply arrives.
+This sends a small test image to the tool, prints the reply, and exits 0 when the reply arrives. It works for built-in tools that are not enabled too. On Windows, add `| Out-Host` in PowerShell to wait for the reply and set `$LASTEXITCODE`.
