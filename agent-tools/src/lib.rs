@@ -8,6 +8,7 @@ mod presets;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::{
     collections::BTreeMap,
     env, fs, io,
@@ -30,6 +31,9 @@ pub struct Settings {
     /// Keyed by tool id. A built-in id ("t3", "claude", "codex", "antigravity") overrides
     /// only the fields it sets; any other id defines a custom tool.
     pub tools: BTreeMap<String, ToolEntry>,
+    /// Keys this version does not know, written back unchanged.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -53,6 +57,8 @@ pub struct ToolEntry {
     /// Models offered for Quick answers. Empty means the tool's default model only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub models: Option<Vec<String>>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 /// How a run's stdout becomes a reply.
@@ -91,18 +97,33 @@ impl Settings {
 
     /// A missing file is the default settings. A malformed file is an error naming the problem.
     pub fn load() -> Result<Self> {
-        let path = Self::path();
-        match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .with_context(|| format!("Invalid {}", path.display())),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(err) => Err(err).with_context(|| format!("Couldn’t read {}", path.display())),
-        }
+        Self::read(&Self::path())
     }
 
     /// Writes atomically and keeps keys the app does not know.
     pub fn save(&self) -> Result<()> {
-        todo!()
+        self.write(&Self::path())
+    }
+
+    fn read(path: &Path) -> Result<Self> {
+        match fs::read_to_string(path) {
+            // Some Windows editors and PowerShell 5 start the file with a byte order mark.
+            Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}'))
+                .context("settings.json has a mistake"),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(err) => Err(err).context("Couldn’t read settings.json"),
+        }
+    }
+
+    fn write(&self, path: &Path) -> Result<()> {
+        fs::create_dir_all(path.parent().context("No settings folder")?)?;
+        let temp = path.with_extension("json.tmp");
+        let saved = fs::write(&temp, serde_json::to_string_pretty(self)? + "\n")
+            .and_then(|()| fs::rename(&temp, path));
+        if saved.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        saved.context("Couldn’t save settings.json")
     }
 
     /// First run: enable every built-in tool `detect` finds and pick a default.
@@ -123,13 +144,14 @@ impl Settings {
         tools.extend(ids.into_iter().map(|id| (id, entry(true))));
         Self {
             default: Some(default),
-            folders: Vec::new(),
             tools,
+            ..Default::default()
         }
     }
 
+    /// On unless the file turns it off.
     pub fn t3_enabled(&self) -> bool {
-        todo!()
+        self.tools.get("t3").and_then(|t| t.enabled) != Some(false)
     }
 
     /// Enabled command tools in display order: built-ins first, then custom ids.
@@ -231,6 +253,7 @@ fn home() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn settings(json: &str) -> Settings {
         serde_json::from_str(json).unwrap()
@@ -271,5 +294,63 @@ mod tests {
         let none = Settings::for_installed(Vec::new(), false);
         assert_eq!(none.default.as_deref(), Some("t3"));
         assert_eq!(none.tools["t3"].enabled, Some(true));
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("screenask-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        folder
+    }
+
+    #[test]
+    fn a_missing_file_is_the_default_with_t3_on() {
+        let settings = Settings::read(&folder("missing").join("settings.json")).unwrap();
+        assert_eq!(settings, Settings::default());
+        assert!(settings.t3_enabled());
+        for (value, on) in [
+            (json!({"tools":{"t3":{}}}), true),
+            (json!({"tools":{"t3":{"enabled":true}}}), true),
+            (json!({"tools":{"t3":{"enabled":false}}}), false),
+        ] {
+            let settings: Settings = serde_json::from_value(value).unwrap();
+            assert_eq!(settings.t3_enabled(), on);
+        }
+    }
+
+    #[test]
+    fn saving_changes_one_thing_and_keeps_unknown_keys() {
+        let folder = folder("keep");
+        let path = folder.join("deeper/settings.json");
+        let original = json!({
+            "$schema": "https://example.com/schema.json",
+            "default": "claude",
+            "folders": ["C:/code/site"],
+            "tools": {
+                "claude": {"enabled": true, "note": {"mine": [1, 2]}},
+                "gemini": {"name": "Gemini CLI", "new": ["gemini", "-p", "{prompt}"], "output": "text"}
+            }
+        });
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, format!("\u{feff}{original}")).unwrap();
+        let mut settings = Settings::read(&path).unwrap();
+        settings.default = Some("gemini".into());
+        settings.write(&path).unwrap();
+        let mut expected = original;
+        expected["default"] = "gemini".into();
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved, expected);
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_malformed_file_is_an_error_that_says_where() {
+        let folder = folder("broken");
+        let path = folder.join("settings.json");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(&path, "{\n  \"folders\": 3\n}").unwrap();
+        let error = format!("{:#}", Settings::read(&path).unwrap_err());
+        assert!(error.contains("line 2"), "{error}");
+        fs::remove_dir_all(folder).unwrap();
     }
 }

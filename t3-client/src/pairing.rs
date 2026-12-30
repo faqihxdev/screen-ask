@@ -16,9 +16,7 @@ use uuid::Uuid;
 const CALLBACK: &str = "http://127.0.0.1:39753/oauth/callback";
 
 fn credential() -> Result<String> {
-    let cli = store::home()
-        .join("bin")
-        .join(if cfg!(windows) { "t3.cmd" } else { "t3" });
+    let cli = store::cli();
     ensure!(cli.is_file(), "Open T3 Code to install its local CLI.");
     let mut cmd = Command::new(cli);
     #[cfg(windows)]

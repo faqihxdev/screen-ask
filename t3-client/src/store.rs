@@ -7,6 +7,12 @@ pub fn home() -> PathBuf {
         .unwrap_or_else(|| std::env::home_dir().expect("user profile").join(".t3"))
 }
 
+pub fn cli() -> PathBuf {
+    home()
+        .join("bin")
+        .join(if cfg!(windows) { "t3.cmd" } else { "t3" })
+}
+
 pub fn read() -> Option<String> {
     let bytes = platform::load().ok()?;
     let data = std::str::from_utf8(&bytes).ok()?;

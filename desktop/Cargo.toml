@@ -21,6 +21,7 @@ anyhow.workspace = true
 uuid.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 url = "2"
+rfd = { version = "0.18.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"

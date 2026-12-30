@@ -90,9 +90,13 @@ bash desktop/install-mac.sh
 
 The script installs and launches `~/Applications/ScreenAsk.app`. Allow **Screen Recording** on first capture and reopen ScreenAsk if prompted. The local build uses an ad hoc signature, so macOS may ask for permission again after an update.
 
+### Settings
+
+ScreenAsk opens Settings the first time it starts. Turn on the tools you use, or choose **Set up with your agent** and paste the prompt to your coding agent. **Settings…** in the tray or menu bar opens it again. Changes save to a [settings file](docs/tools.md) as you make them.
+
 ### Connect to T3 Code
 
-Choose **Connect to T3 Code** from the tray or menu bar. ScreenAsk requests **Full access** for the connection. A project running in Full access mode can execute commands and change files without further approval. Check the project's settings before sending a task.
+Turn on **T3 Code** in Settings and choose **Connect**. ScreenAsk requests **Full access** for the connection. A project running in Full access mode can execute commands and change files without further approval. Check the project's settings before sending a task.
 
 Use **Refresh projects** to reload projects and threads immediately. The same menu lets you open the latest thread, enable **Start at sign-in**, or choose **Show notification** to reach its buttons by keyboard.
 
@@ -134,12 +138,12 @@ git config core.hooksPath .githooks
 pwsh -File ./check.ps1
 ```
 
-The [check script](check.ps1) requires PowerShell 7 and Node.js on both platforms. It checks crate dependencies, JavaScript syntax, formatting, and Clippy, then runs the Rust tests, builds the release binary, and exercises both webviews with synthetic data. CI runs the same checks on Windows and macOS.
+The [check script](check.ps1) requires PowerShell 7 and Node.js on both platforms. It checks crate dependencies, JavaScript syntax, formatting, and Clippy, then runs the Rust tests, builds the release binary, and exercises every window with synthetic data. CI runs the same checks on Windows and macOS.
 
 | Command | What it verifies |
 | --- | --- |
 | `cargo test --locked --workspace --release` | Rust tests for cropping, markup, pairing, and T3 requests |
-| `target/release/screenask --check-ui` | Hidden capture and notification windows using generated pixels, without reading a display or contacting T3 |
+| `target/release/screenask --check-ui` | Hidden capture, notification, Quick answer and Settings windows using generated pixels, without reading a display or contacting T3 |
 | `cargo run --release --example synthetic` | Project and thread discovery through an existing T3 connection |
 
 **Live test.** Adding `-- --live` to the last command creates a real Scratch thread and asks the configured provider to read four digits from a generated image.

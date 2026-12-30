@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>ScreenAsk Settings</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<script defer src="common.js"></script>
+<script defer src="scrollbar.js"></script>
+<script defer src="settings.js"></script>
+<body>
+<article class="panel" aria-labelledby="title">
+  <header>
+    <img class="brand" src="logo.svg" alt="">
+    <h1 id="title">ScreenAsk</h1>
+    <button class="close" aria-label="Close (Esc)" title="Close (Esc)"></button>
+  </header>
+  <div class="scroll-area"><div id="content">
+    <button id="agent" title="Copies a prompt. Paste it to any coding agent."><svg><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span>Set up with your agent</span></button>
+    <div id="tools" class="group" role="radiogroup" aria-label="Default tool"></div>
+    <section id="folders" class="group" aria-label="Folders">
+      <div class="row"><span class="name" title="Where your tools can work">Folders</span><button id="add" class="small" aria-label="Add folder">Add</button></div>
+      <div id="paths"></div>
+    </section>
+    <section class="group" aria-label="App">
+      <div class="row"><span class="name">Capture</span><span id="shortcut"></span></div>
+      <label class="row"><span class="name">Start at sign-in</span><input id="login" type="checkbox" role="switch"></label>
+      <p id="loginProblem" role="alert" hidden></p>
+    </section>
+    <p id="fileProblem" role="alert" hidden></p>
+    <button id="file" class="link">Edit settings file</button>
+  </div></div>
+</article>
+</body></html>

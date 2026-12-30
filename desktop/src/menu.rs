@@ -1,4 +1,4 @@
-use crate::{State, capture, delivery, icon, notice, worker};
+use crate::{State, capture, delivery, icon, notice, settings, worker};
 use anyhow::Result;
 use tauri::{
     AppHandle, Manager, Wry,
@@ -44,6 +44,17 @@ fn sign_in(app: &AppHandle, change: Option<bool>) -> Result<bool> {
     Ok(login.is_enabled()?)
 }
 
+pub fn start_at_login(app: &AppHandle, change: Option<bool>) -> Result<bool> {
+    let result = sign_in(app, change);
+    if change.is_some() {
+        let _ = app
+            .state::<Controls>()
+            .login
+            .set_checked(sign_in(app, None).unwrap_or(false));
+    }
+    result
+}
+
 pub const SHORTCUT: &str = if cfg!(windows) {
     "Win + Shift + D"
 } else {
@@ -64,6 +75,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         MenuItem::with_id(app, "last-answer", "Last quick answer", false, None::<&str>)?;
     let review = MenuItem::with_id(app, "review", "Show notification", false, None::<&str>)?;
     let connect = MenuItem::with_id(app, "connect", "Connect to T3 Code…", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let login = CheckMenuItem::with_id(
         app,
         "login",
@@ -83,6 +95,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
             &last_answer,
             &review,
             &sep,
+            &settings,
             &connect,
             &login,
             &end,
@@ -116,6 +129,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 capture::start(&app);
             }),
             "last-answer" => worker(app, |app| crate::answer::restore(&app)),
+            "settings" => settings::open(app),
             "connect" => notice::connect(app),
             "review" => {
                 if !crate::is_active(app)
@@ -137,11 +151,8 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 delivery::open(app, link);
             }
             "login" => {
-                let controls = app.state::<Controls>();
-                if sign_in(app, controls.login.is_checked().ok()).is_err() {
-                    let _ = controls
-                        .login
-                        .set_checked(sign_in(app, None).unwrap_or(false));
+                let checked = app.state::<Controls>().login.is_checked().ok();
+                if start_at_login(app, checked).is_err() {
                     notice::show(
                         app,
                         notice::Notice::plain(
@@ -150,6 +161,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                         ),
                     );
                 }
+                settings::refresh(app);
             }
             "quit" => app.exit(0),
             _ => (),
