@@ -232,7 +232,7 @@ fn command(args: &[String]) -> Result<Command> {
     let (name, args) = args.split_first().context("The command is empty.")?;
     let dirs = search_dirs();
     let program = find(name, &dirs).with_context(|| format!("Couldn’t find {name}."))?;
-    let mut command = launcher(&program, &dirs);
+    let mut command = launcher(&program, &dirs)?;
     command.args(args);
     // A tool installed with npm looks for node on PATH.
     if let Ok(path) = env::join_paths(program.parent().map(Path::to_owned).iter().chain(&dirs)) {
@@ -242,24 +242,25 @@ fn command(args: &[String]) -> Result<Command> {
 }
 
 #[cfg(not(windows))]
-fn launcher(program: &Path, _: &[PathBuf]) -> Command {
-    Command::new(program)
+fn launcher(program: &Path, _: &[PathBuf]) -> Result<Command> {
+    Ok(Command::new(program))
 }
 
 #[cfg(windows)]
-fn launcher(program: &Path, dirs: &[PathBuf]) -> Command {
+fn launcher(program: &Path, dirs: &[PathBuf]) -> Result<Command> {
     if has_extension(program, "ps1") {
         let mut command = Command::new("powershell.exe");
         command
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
             .arg(program);
-        return command;
+        return Ok(command);
     }
-    if has_extension(program, "cmd")
-        && let Some(target) = shim_target(program)
-    {
+    if !["cmd", "bat"].iter().any(|ext| has_extension(program, ext)) {
+        return Ok(Command::new(program));
+    }
+    if let Some(target) = shim_target(program) {
         if has_extension(&target, "exe") {
-            return Command::new(target);
+            return Ok(Command::new(target));
         }
         let beside = program.with_file_name("node.exe");
         let node = Some(beside)
@@ -268,16 +269,24 @@ fn launcher(program: &Path, dirs: &[PathBuf]) -> Command {
         if let Some(node) = node {
             let mut command = Command::new(node);
             command.arg(target);
-            return command;
+            return Ok(command);
         }
     }
-    Command::new(program)
+    // cmd.exe reads arguments again as code, so a prompt could run commands. No escaping
+    // covers every script, and a line break is always an error.
+    anyhow::bail!(
+        "{} is a batch file, which can’t take a question safely. Use the program or PowerShell script it starts.",
+        program.display()
+    )
 }
 
-/// What an npm or pnpm shim starts. Batch files cannot take arguments with line breaks.
+/// What a shim from npm, pnpm or Scoop starts.
 #[cfg(windows)]
 fn shim_target(shim: &Path) -> Option<PathBuf> {
     let script = fs::read_to_string(shim).ok()?;
+    if let Some(target) = only_program(&script) {
+        return (has_extension(&target, "exe") && target.is_file()).then_some(target);
+    }
     let line = script.lines().rfind(|line| line.contains("%*"))?;
     let target = line.split('"').rev().find_map(|quoted| {
         quoted
@@ -285,11 +294,36 @@ fn shim_target(shim: &Path) -> Option<PathBuf> {
             .or_else(|| quoted.strip_prefix(r"%~dp0\"))
     })?;
     let target = shim.parent()?.join(target);
-    (["js", "mjs", "cjs", "exe"]
+    let known = ["js", "mjs", "cjs", "exe"]
         .iter()
-        .any(|ext| has_extension(&target, ext))
-        && target.is_file())
-    .then_some(target)
+        .any(|ext| has_extension(&target, ext));
+    (target.is_file() && (known || node_script(&target))).then_some(target)
+}
+
+/// The program in `@"C:\...\tool.exe" %*` when the script does nothing else.
+#[cfg(windows)]
+fn only_program(script: &str) -> Option<PathBuf> {
+    let mut lines = script
+        .lines()
+        .map(|line| line.trim().trim_start_matches('@'))
+        .filter(|line| {
+            let start = line.get(..4).unwrap_or(line).to_ascii_lowercase();
+            !(line.is_empty() || start == "rem " || line.eq_ignore_ascii_case("echo off"))
+        });
+    let line = lines.next().filter(|_| lines.next().is_none())?;
+    let path = line.strip_prefix('"')?.strip_suffix("%*")?.trim_end();
+    let path = Path::new(path.strip_suffix('"').filter(|path| !path.contains('"'))?);
+    path.is_absolute().then(|| path.to_owned())
+}
+
+/// npm packages can name their script without an extension.
+#[cfg(windows)]
+fn node_script(path: &Path) -> bool {
+    let mut start = [0; 64];
+    let read = File::open(path).and_then(|mut file| file.read(&mut start));
+    let start = String::from_utf8_lossy(&start[..read.unwrap_or(0)]);
+    let first = start.lines().next().unwrap_or_default();
+    path.extension().is_none() && first.starts_with("#!") && first.contains("node")
 }
 
 fn execute(tool: &Tool, mut command: Command, timeout: Duration) -> Result<Reply> {
@@ -493,6 +527,11 @@ mod tests {
             &["x", "Fix {image}\n- now"],
         );
         check(&["x", "run", "{image}"], &none, &["x", "run"]);
+        check(
+            &["x", "-Prompt:{prompt}", "-Image:{image}"],
+            &none,
+            &["x", "-Prompt:Fix {image}\n- now"],
+        );
     }
 
     #[test]
@@ -582,12 +621,48 @@ mod tests {
         .unwrap();
         let dirs = [dir.path().to_owned()];
         assert_eq!(find("tool", &dirs).as_deref(), Some(shim.as_path()));
-        let command = launcher(&shim, &dirs);
+        let command = launcher(&shim, &dirs).unwrap();
         assert_eq!(command.get_program(), dir.path().join("node.exe"));
         assert_eq!(command.get_args().collect::<Vec<_>>(), [script.as_os_str()]);
 
-        fs::write(&shim, "@echo off\r\nother.exe %*\r\n").unwrap();
-        assert_eq!(launcher(&shim, &dirs).get_program(), shim);
+        let script = script.with_extension("");
+        fs::write(&script, "#!/usr/bin/env node\n").unwrap();
+        fs::write(&shim, r#""%dp0%\node_modules\tool\cli" %*"#).unwrap();
+        let command = launcher(&shim, &dirs).unwrap();
+        assert_eq!(command.get_args().collect::<Vec<_>>(), [script.as_os_str()]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_batch_file_runs_only_as_a_plain_shim() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("my tool.exe");
+        fs::write(&program, "").unwrap();
+        let path = program.display();
+        let missing = dir.path().join("gone.exe");
+        for name in ["tool.cmd", "tool.bat"] {
+            let shim = dir.path().join(name);
+            for plain in [
+                format!("@rem {path}\r\n@\"{path}\"  %*\r\n"),
+                format!("@echo off\r\nREM made by hand\r\n\"{path}\" %*"),
+            ] {
+                fs::write(&shim, plain).unwrap();
+                let command = launcher(&shim, &[]).unwrap();
+                assert_eq!(command.get_program(), program);
+                assert_eq!(command.get_args().count(), 0);
+            }
+            for script in [
+                format!("@\"{path}\" --yolo %*"),
+                format!("@set KEY=1\r\n@\"{path}\" %*"),
+                format!("@\"{}\" %*", missing.display()),
+                format!("@\"{}\" %*", shim.display()),
+                "@echo off\r\nset \"ARGS=%*\"\r\necho %ARGS%".into(),
+            ] {
+                fs::write(&shim, &script).unwrap();
+                let error = launcher(&shim, &[]).unwrap_err().to_string();
+                assert!(error.contains("batch file"), "{script}: {error}");
+            }
+        }
     }
 
     #[cfg(not(windows))]

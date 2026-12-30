@@ -6,7 +6,7 @@ The tool must run a prompt without a terminal window to type in, and be able to 
 - the flag that prints JSON, and which fields hold the reply and the session id
 - the flag that continues a session by id
 
-Use a wrapper script when the tool has sessions, when it needs the prompt on stdin, or on Windows when `(Get-Command <tool>).Source` ends in `.cmd` or `.ps1`. Those launchers can't take a prompt with line breaks as an argument. Otherwise a `text` command is enough.
+Use a wrapper script when the tool has sessions, when it needs the prompt on stdin, or on Windows when `(Get-Command <tool>).Source` ends in `.cmd` or `.ps1`. PowerShell can change quotes in a prompt passed on as an argument, and ScreenAsk refuses `.cmd` and `.bat` files other than npm and Scoop launchers. Otherwise a `text` command is enough.
 
 Pick a short lowercase id, such as `gemini`. Do not reuse `t3`, `claude`, `codex` or `antigravity`.
 
@@ -62,11 +62,13 @@ if ($id) { @{ session = $id } | ConvertTo-Json -Compress }
 "gemini": {
   "enabled": true,
   "name": "Gemini CLI",
-  "new": ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/Users/me/AppData/Roaming/ScreenAsk/tools/gemini.ps1", "-Prompt", "{prompt}", "-Image", "{image}"],
-  "resume": ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/Users/me/AppData/Roaming/ScreenAsk/tools/gemini.ps1", "-Session", "{session}", "-Prompt", "{prompt}", "-Image", "{image}"],
+  "new": ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/Users/me/AppData/Roaming/ScreenAsk/tools/gemini.ps1", "-Prompt:{prompt}", "-Image:{image}"],
+  "resume": ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/Users/me/AppData/Roaming/ScreenAsk/tools/gemini.ps1", "-Session:{session}", "-Prompt:{prompt}", "-Image:{image}"],
   "output": "jsonl"
 }
 ```
+
+Keep each value in the same argument as its name. In `"-Prompt", "{prompt}"`, PowerShell reads a question that starts with `-` as another parameter.
 
 ### macOS: `gemini.sh`
 
