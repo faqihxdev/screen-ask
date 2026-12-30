@@ -50,6 +50,9 @@ impl Client {
     pub fn paired() -> bool {
         store::read().is_some()
     }
+    pub fn installed() -> bool {
+        store::cli().is_file()
+    }
     pub fn open(connect: bool) -> Result<Self> {
         let data: Value = serde_json::from_slice(
             &fs::read(store::home().join("userdata/server-runtime.json"))

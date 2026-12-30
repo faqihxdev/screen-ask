@@ -1,0 +1,100 @@
+# Tools
+
+ScreenAsk sends a capture to one of these tools:
+
+| Tool | Id | How |
+| --- | --- | --- |
+| T3 Code | `t3` | Connects to the running app |
+| Claude Code | `claude` | Runs `claude -p` in the background |
+| Codex | `codex` | Runs `codex exec` in the background |
+| Antigravity | `antigravity` | Runs `agy -p` in the background |
+| Anything else | your own id | Runs the command you give it |
+
+Pick the tool in the capture card, then where it goes: a new session in one of your folders or in Scratch, a reply to one of the tool's last 20 ScreenAsk sessions, or a Quick answer. The picker shows when more than one tool is on. T3 Code joins it once it is connected.
+
+Replies appear in ScreenAsk, and you can reply to them there. If a run fails, **Retry** sends the same capture again. **Open** continues the session in the tool's own terminal or app.
+
+Runs use each tool's own permission settings. ScreenAsk adds no permission flags. A run that stops for approval shows as needing your input.
+
+## Settings file
+
+Settings opens from the tray or menu bar. Agents can edit the file directly:
+
+- Windows: `%APPDATA%\ScreenAsk\settings.json`
+- macOS: `~/Library/Application Support/ScreenAsk/settings.json`
+
+ScreenAsk reads it again before each capture, so changes apply without a restart.
+
+```json
+{
+  "default": "claude",
+  "folders": ["C:/Users/me/code/site", "C:/Users/me/code/api"],
+  "tools": {
+    "t3": { "enabled": true },
+    "claude": { "enabled": true },
+    "codex": { "enabled": false },
+    "gemini": {
+      "name": "Gemini CLI",
+      "new": ["gemini", "-p", "{prompt}\n\nThe screenshot is at {image}"],
+      "output": "text"
+    }
+  }
+}
+```
+
+- `default`: the tool the capture card picks first. After that it starts with the tool you used last, until `default` changes.
+- `folders`: where command tools can run. Each capture can also go to Scratch, an empty folder ScreenAsk keeps.
+- `tools`: built-in ids need only `enabled`. Any field you set replaces the preset's. A listed tool is on unless `enabled` is `false`.
+
+## Custom tools
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Shown in the capture card |
+| `new` | Command that starts a session |
+| `resume` | Command that continues one. Without it, replies have no reply box |
+| `open` | Command that opens a session in the tool's own terminal or app. ScreenAsk opens a terminal only for the built-in commands, so start one here if the tool needs it |
+| `output` | `text`, `jsonl`, `claude`, `codex` or `antigravity` |
+| `models` | Models offered for Quick answers. Without it, there is one entry for the tool's own default |
+
+Commands are arrays, run without a shell, in the chosen folder. Placeholders:
+
+| Placeholder | Value |
+| --- | --- |
+| `{prompt}` | What you typed |
+| `{image}` | Absolute path of the capture PNG |
+| `{image_dir}` | The folder that holds the capture PNG |
+| `{folder}` | The folder the run uses |
+| `{session}` | Session id from an earlier run |
+| `{model}` | Model chosen for a Quick answer |
+
+An argument whose placeholder has no value, such as `{image}` in a typed reply, is dropped with the flag right before it when that flag starts with `-`. An argument that also holds `{prompt}` stays, and loses only the line with the missing value.
+
+### Output
+
+- `text`: all of stdout is the reply.
+- `jsonl`: one JSON object per line. ScreenAsk keeps the last value of each key:
+  - `{"session": "abc"}` lets replies continue this session through `resume`.
+  - `{"text": "…"}` is the reply, in Markdown.
+  - `{"status": "completed" | "waiting" | "failed"}`, `completed` by default.
+  - `{"link": "https://…"}` is what **Open** opens when there is no `open` command.
+- `claude`, `codex` and `antigravity` read those tools' own JSON output.
+
+A non-zero exit fails the run and shows the tool's own error message, or the end of stderr. A run stops after 30 minutes.
+
+A wrapper script that prints `jsonl` connects any tool. Ask your agent to set one up with the [ScreenAsk skill](../skills/screenask/SKILL.md).
+
+## What stays on this computer
+
+ScreenAsk keeps these in `%LOCALAPPDATA%\dev.faqihx.screenask` on Windows and `~/Library/Application Support/dev.faqihx.screenask` on macOS:
+
+- `captures`: the PNG of each run that has a session, so follow-ups can look at it again. Each one is in its own folder and is deleted after 3 days, at the next capture or start. A run without a session, or one that failed, deletes its PNG when it ends.
+- `sessions.json`: the last 20 sessions of each tool, with their id, folder, time and the first line of your question. Quick answers are not listed.
+
+## Check a tool
+
+```sh
+screenask --check-tool claude
+```
+
+This sends a small test image to the tool, prints the reply, and exits 0 when the reply arrives. It works for built-in tools that are not enabled too. On Windows, add `| Out-Host` in PowerShell to wait for the reply and set `$LASTEXITCODE`.

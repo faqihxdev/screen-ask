@@ -1,11 +1,12 @@
 use crate::{
-    State, destinations,
+    State, answer, destinations,
     menu::{Controls, SHORTCUT},
     notice::{self, Action, Notice},
-    worker,
+    session::{Conversation, Session},
+    settings, worker,
 };
 use std::sync::atomic::Ordering::Relaxed;
-use t3_client::{Client, Destination, Launch, Submission, Unconfirmed, expired};
+use t3_client::{Client, Destination, Submission, Unconfirmed, expired};
 use tauri::{AppHandle, Manager};
 
 pub fn pairing(app: &AppHandle) {
@@ -33,6 +34,7 @@ pub fn refresh(app: &AppHandle, interactive: bool) {
         } else {
             let _ = controls.connect.set_enabled(false);
             let _ = controls.connect.set_text("Connecting…");
+            settings::refresh(&app);
             match Client::open(pair).and_then(|mut c| destinations::load(&app, &mut c)) {
                 Ok(()) => {
                     state.reconnect.store(false, Relaxed);
@@ -81,21 +83,24 @@ pub fn refresh(app: &AppHandle, interactive: bool) {
             let _ = controls.connect.set_enabled(true);
         }
         state.refreshing.store(false, Relaxed);
+        settings::refresh(&app);
     });
 }
 
-pub fn open(app: &AppHandle, link: Option<String>) {
+pub fn browse(link: &str) -> bool {
     let program = if cfg!(windows) {
         "explorer.exe"
     } else {
         "/usr/bin/open"
     };
-    if let Some(link) = link
-        && std::process::Command::new(program)
-            .arg(link)
-            .spawn()
-            .is_ok()
-    {
+    std::process::Command::new(program)
+        .arg(link)
+        .spawn()
+        .is_ok()
+}
+
+pub fn open(app: &AppHandle, link: Option<String>) {
+    if link.is_some_and(|link| browse(&link)) {
         return;
     }
     notice::show(
@@ -107,21 +112,41 @@ pub fn open(app: &AppHandle, link: Option<String>) {
     );
 }
 
+pub fn connect(app: &AppHandle, reconnect: bool) -> anyhow::Result<Client> {
+    let client = Client::open(reconnect)?;
+    if reconnect {
+        app.state::<State>().reconnect.store(false, Relaxed);
+        refresh(app, false);
+    }
+    Ok(client)
+}
+
+/// Whether the user has to approve the connection again. Updates the menu if so.
+pub fn lost_access(app: &AppHandle, err: &anyhow::Error, reconnect: bool) -> bool {
+    let state = app.state::<State>();
+    let lost = expired(err) || (reconnect && state.reconnect.load(Relaxed));
+    if lost {
+        state.reconnect.store(true, Relaxed);
+        let _ = app
+            .state::<Controls>()
+            .connect
+            .set_text("Reconnect to T3 Code…");
+    }
+    lost
+}
+
 pub fn send(app: &AppHandle, request: Submission, reconnect: bool, monitor: tauri::Monitor) {
     worker(app, move |app| {
-        let result = Client::open(reconnect).and_then(|mut c| {
-            if reconnect {
-                app.state::<State>().reconnect.store(false, Relaxed);
-                refresh(&app, false);
-            }
-            c.launch(&request)
-        });
-        match result {
+        match connect(&app, reconnect).and_then(|mut c| c.launch(&request)) {
             Ok(launch) => {
                 let title = match &request.destination {
                     Destination::Quick(model) => {
                         drop(request.png);
-                        return crate::answer::follow(&app, launch, monitor, model);
+                        let session = Session::T3 {
+                            launch,
+                            quick: true,
+                        };
+                        return answer::follow(&app, session, &monitor, answer::label(model));
                     }
                     Destination::New(p) => {
                         format!("Started in {}", p.as_ref().map_or("Scratch", |p| &p.title))
@@ -139,7 +164,11 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool, monitor: taur
                     ),
                 );
                 drop(request.png);
-                follow(&app, launch);
+                let session = Session::T3 {
+                    launch,
+                    quick: false,
+                };
+                notice::converse(&app, &Conversation::new(session));
             }
             Err(err) => {
                 if err.is::<Unconfirmed>()
@@ -157,15 +186,7 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool, monitor: taur
                     );
                     return;
                 }
-                let auth =
-                    expired(&err) || (reconnect && app.state::<State>().reconnect.load(Relaxed));
-                if auth {
-                    app.state::<State>().reconnect.store(true, Relaxed);
-                    let _ = app
-                        .state::<Controls>()
-                        .connect
-                        .set_text("Reconnect to T3 Code…");
-                }
+                let auth = lost_access(&app, &err, reconnect);
                 let (title, body, label) = if auth {
                     (
                         "Connection expired",
@@ -193,11 +214,6 @@ pub fn send(app: &AppHandle, request: Submission, reconnect: bool, monitor: taur
     })
 }
 
-pub fn reply(launch: &Launch, quick: bool) -> anyhow::Result<t3_client::Update> {
-    let mut client = Client::open(false)?;
-    client.wait_for_reply(launch, quick)
-}
-
 pub fn title(status: &str) -> &'static str {
     match status {
         "completed" => "T3 replied",
@@ -206,24 +222,4 @@ pub fn title(status: &str) -> &'static str {
         "cancelled" => "Thread cancelled",
         _ => "Thread stopped",
     }
-}
-
-fn follow(app: &AppHandle, launch: Launch) {
-    let status = reply(&launch, false).map(|u| (title(&u.status).to_string(), u.answer));
-    let notification = match status {
-        Ok((title, Some(body))) => Notice::reply(title, body, launch.link),
-        Ok((title, None)) => Notice::new(
-            title,
-            "View the thread in T3 Code.",
-            "Open",
-            Action::Open(launch.link),
-        ),
-        Err(_) => Notice::new(
-            "Couldn’t check the reply",
-            "Open the thread to check its progress.",
-            "Open",
-            Action::Open(launch.link),
-        ),
-    };
-    notice::show(app, notification);
 }

@@ -1,11 +1,11 @@
-use crate::{State, menu::Controls};
+use crate::{State, menu::Controls, sessions::Saved};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use t3_client::{Client, Destination, Directory, Launch, Submission, Thread};
+use t3_client::{Client, Destination, Directory, Launch, Project, Submission, Thread};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -32,7 +32,55 @@ fn file(app: &AppHandle) -> Option<PathBuf> {
     )
 }
 
+pub fn name(folder: &Path) -> String {
+    folder.file_name().map_or_else(
+        || folder.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// A folder in the shape of a T3 project, so the picker treats both alike.
+fn project(folder: &Path, all: &[PathBuf]) -> Project {
+    let title = name(folder);
+    let twin = all.iter().any(|f| f != folder && name(f) == title);
+    Project {
+        id: folder.to_string_lossy().into_owned(),
+        title: match folder.parent() {
+            Some(parent) if twin => format!("{}/{title}", name(parent)),
+            _ => title,
+        },
+    }
+}
+
 impl Destinations {
+    /// A command tool's folders and sessions, newest session first.
+    pub fn for_tool<'a>(folders: &[PathBuf], sessions: impl Iterator<Item = &'a Saved>) -> Self {
+        let threads: Vec<_> = sessions
+            .map(|s| Thread {
+                id: s.session.clone(),
+                title: s.title.clone(),
+                project: s.folder.as_deref().map(|f| project(f, folders)),
+                updated: s.updated.to_string(),
+                status: "completed".into(),
+                quiet: false,
+                link: None,
+            })
+            .collect();
+        let recent = threads.iter().find_map(|t| t.project.as_ref());
+        Self {
+            history: History {
+                thread: threads.first().map(|t| t.id.clone()),
+                project: recent.map(|p| p.id.clone()),
+            },
+            directory: Directory {
+                projects: folders.iter().map(|f| project(f, folders)).collect(),
+                threads,
+                ..Default::default()
+            },
+            loaded: None,
+        }
+    }
+
     pub fn stale(&self) -> bool {
         self.loaded
             .is_none_or(|t| t.elapsed() > Duration::from_secs(30))
@@ -164,7 +212,40 @@ pub async fn destinations(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use t3_client::Project;
+
+    #[test]
+    fn a_tool_offers_its_folders_and_replies_where_the_session_ran() {
+        let folders = ["code/site", "old/site", "code/api"].map(PathBuf::from);
+        let saved = |session: &str, folder: Option<&str>| Saved {
+            tool: "claude".into(),
+            session: session.into(),
+            title: "Why does it wrap?".into(),
+            folder: folder.map(Into::into),
+            updated: 7,
+        };
+        let sessions = [saved("s1", None), saved("s2", Some("gone/blog"))];
+        let places = Destinations::for_tool(&folders, sessions.iter());
+        let titles: Vec<_> = places.directory.projects.iter().map(|p| &p.title).collect();
+        assert_eq!(titles, ["code/site", "old/site", "api"]);
+        assert_eq!(places.latest().unwrap().id, "s1");
+        assert_eq!(places.history.project.as_deref(), Some("gone/blog"));
+
+        let resolve = |folder: Option<&str>, session: Option<&str>| {
+            places.resolve(folder.map(Into::into), session.map(Into::into))
+        };
+        assert!(matches!(
+            resolve(Some("gone/blog"), Some("s2")),
+            Ok(Destination::Reply(t)) if t.id == "s2"
+        ));
+        assert!(matches!(resolve(None, None), Ok(Destination::New(None))));
+        assert!(matches!(
+            resolve(Some("code/api"), None),
+            Ok(Destination::New(Some(p))) if p.id == "code/api"
+        ));
+        assert!(resolve(Some("code/api"), Some("s2")).is_err());
+        assert!(resolve(Some("gone/blog"), None).is_err());
+    }
+
     #[test]
     fn scratch_preserves_last_project_and_does_not_reuse_a_thread() {
         let mut data = Destinations::default();

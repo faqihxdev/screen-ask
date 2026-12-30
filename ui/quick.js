@@ -6,7 +6,6 @@ const quickPicker = (() => {
   const resetScroll = overlayScrollbar(list);
   const visible = () => !panel.hidden;
   const key = m => JSON.stringify([m.instance,m.id]);
-  const catalog = new Map();
   const storageKey = "screenask.quick.v1";
   const defaults = {instance:"claudeAgent",id:"claude-opus-5-5"};
   let prefs = {selected:defaults,options:{}};
@@ -14,7 +13,9 @@ const quickPicker = (() => {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (saved?.selected?.id && saved.options) prefs = saved;
   } catch {}
-  let current, initial, timer, revision = 0;
+  let tool, current, timer, started = false, revision = 0;
+  // T3 Code's models have to be asked for. Every other tool lists its own.
+  const selected = () => tool.models ? prefs.tools?.[tool.id] : prefs.selected;
   const name = m => m.label.replace(/^Claude (Opus|Sonnet|Haiku)/,"$1");
   const readable = value => ({"xhigh":"Extra High","t3:default":"Default"}[value] ||
     value.slice(0,1).toUpperCase() + value.slice(1));
@@ -53,7 +54,9 @@ const quickPicker = (() => {
     }
     const {reasoning,speed,options,on,detail} = config(model);
     if (persist) {
-      prefs.selected = {instance:model.instance,id:model.id};
+      const choice = {instance:model.instance,id:model.id};
+      if (tool.models) prefs.tools = {...prefs.tools,[tool.id]:choice};
+      else prefs.selected = choice;
       prefs.options[key(model)] = options;
       try { localStorage.setItem(storageKey,JSON.stringify(prefs)); }
       catch { report("Couldn’t save model preferences for the next capture."); }
@@ -128,39 +131,50 @@ const quickPicker = (() => {
     resetScroll();
   }
   async function load() {
+    const target = tool, wanted = selected();
     const models = await invoke("models",{search:""});
-    if (!models.some(m => key(m) === key(prefs.selected))) {
-      const extra = await invoke("models",{search:prefs.selected.id});
-      models.push(...extra.filter(m => key(m) === key(prefs.selected)));
+    if (!models.some(m => key(m) === key(wanted))) {
+      const extra = await invoke("models",{search:wanted.id});
+      models.push(...extra.filter(m => key(m) === key(wanted)));
     }
-    catalog.clear();
-    for (const m of models) catalog.set(key(m),m);
-    selectModel(catalog.get(key(prefs.selected)),false);
+    target.catalog = new Map(models.map(m => [key(m),m]));
+    if (target === tool) selectModel(tool.catalog.get(key(selected())),false);
   }
   function start() {
-    initial = load().then(() => true, () => false);
+    started = true;
+    if (!tool.models) tool.initial = load().then(() => true, () => false);
+  }
+  function use(next) {
+    if (visible()) close();
+    tool = next;
+    tool.catalog ||= new Map((tool.models || []).map(m => [key(m),m]));
+    const wanted = selected();
+    selectModel((wanted && tool.catalog.get(key(wanted))) || tool.models?.[0],false);
+    toggle.hidden = $("#quick .divider").hidden = tool.models?.length === 1;
+    if (tool.models) tool.initial = Promise.resolve(true);
+    else if (started && !tool.initial) start();
   }
   const favouritesFirst = (a,b) => Number(!!b.favorite)-Number(!!a.favorite);
   function cachedMatches(q) {
     const term = q.toLowerCase();
-    return [...catalog.values()].filter(m =>
+    return [...tool.catalog.values()].filter(m =>
       (m.provider+" "+m.label+" "+m.id).toLowerCase().includes(term));
   }
   async function populate() {
     const id = ++revision;
     const q = search.value.trim();
-    const loaded = await initial;
+    const loaded = await tool.initial;
     if (!visible() || id !== revision) return;
     if (q) {
       const results = cachedMatches(q);
       const seen = new Set(results.map(key));
       try {
-        const extra = await invoke("models",{search:q});
+        const extra = tool.models ? [] : await invoke("models",{search:q});
         if (!visible() || id !== revision) return;
         for (const m of extra) {
           const k = key(m);
-          if (!catalog.has(k)) catalog.set(k,m);
-          if (!seen.has(k)) results.push(catalog.get(k));
+          if (!tool.catalog.has(k)) tool.catalog.set(k,m);
+          if (!seen.has(k)) results.push(tool.catalog.get(k));
           seen.add(k);
         }
       } catch {}
@@ -175,7 +189,7 @@ const quickPicker = (() => {
       if (focused) [...list.querySelectorAll("button")].find(b => b.dataset.model === focused)?.focus({preventScroll:true});
       return;
     }
-    const results = [...catalog.values()];
+    const results = [...tool.catalog.values()];
     results.sort(favouritesFirst);
     render(results,!current ? loaded ? "Choose an available model for Quick answer." : "Couldn’t load models. Reopen to retry." : "");
     list.scrollTop = 0;
@@ -189,7 +203,7 @@ const quickPicker = (() => {
     search.focus();
     settings.hidden = !current;
     render([],"Loading models…");
-    if (!initial || !await initial) start();
+    if (!tool.initial || !await tool.initial) start();
     populate();
   }
   function close() {
@@ -237,5 +251,5 @@ const quickPicker = (() => {
   document.addEventListener("pointerdown",e => {
     if (visible() && !panel.contains(e.target) && !toggle.contains(e.target) && !$("main").contains(e.target)) close();
   });
-  return {start,selection,close,visible,handle};
+  return {start,use,selection,close,visible,handle};
 })();

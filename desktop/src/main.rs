@@ -2,6 +2,7 @@
 
 mod answer;
 mod capture;
+mod check_tool;
 mod delivery;
 mod destinations;
 mod glass;
@@ -11,6 +12,11 @@ mod menu;
 mod notice;
 #[cfg(feature = "perf")]
 mod perf;
+mod session;
+mod sessions;
+mod settings;
+mod tools;
+mod update;
 
 use std::sync::{
     Mutex,
@@ -27,11 +33,18 @@ struct State {
     frame: Mutex<Option<capture::Frozen>>,
     last_area: Mutex<Option<capture::Area>>,
     destinations: Mutex<destinations::Destinations>,
+    sessions: Mutex<sessions::Sessions>,
     answers: Mutex<answer::Answers>,
     notices: Mutex<notice::Queue>,
 }
 
 fn main() {
+    // Before the single-instance plugin, which would start a capture in the running app.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "--check-tool") {
+        let id = args.next().unwrap_or_default();
+        std::process::exit(check_tool::run(&id.to_string_lossy()));
+    }
     #[cfg(feature = "perf")]
     let start = std::time::Instant::now();
     let builder = tauri::Builder::default()
@@ -53,6 +66,13 @@ fn main() {
             notice::content,
             notice::resize,
             notice::resolve,
+            session::reply,
+            session::checked,
+            settings::settings,
+            settings::change_settings,
+            settings::add_folders,
+            settings::settings_action,
+            settings::fit_settings,
             #[cfg(feature = "perf")]
             perf::measured
         ]);
@@ -87,7 +107,8 @@ fn main() {
                 };
                 #[cfg(feature = "perf")]
                 perf::mark(app.handle(), "overlay");
-                capture::open_overlay(app.handle(), monitor, frame)?;
+                let card = tools::Card::sample(app.handle());
+                capture::open_overlay(app.handle(), monitor, frame, card)?;
                 std::thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_secs(20));
                     std::process::exit(2);
@@ -103,6 +124,8 @@ fn main() {
             capture::start(app)
         }))
         .plugin(tauri_plugin_autostart::init(Default::default(), None))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Ready::default())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _, event| {
@@ -122,6 +145,8 @@ fn main() {
                 .lock()
                 .unwrap()
                 .restore(handle);
+            sessions::restore(handle);
+            tools::prune(handle);
             let shortcut = if cfg!(windows) {
                 "Super+Shift+D"
             } else {
@@ -138,7 +163,8 @@ fn main() {
                     ),
                 );
             }
-            delivery::refresh(handle, false);
+            settings::start(handle);
+            update::watch(handle);
             Ok(())
         })
         .build(context)

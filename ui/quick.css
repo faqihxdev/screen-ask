@@ -9,9 +9,11 @@ form footer { gap:7px }
 #send { margin-left:2px; flex:none }
 #modelPicker { width:min(362px,100%); right:0; left:auto }
 #models { padding:5px 6px; overscroll-behavior:contain }
-#models button { display:flex; width:100%; justify-content:space-between; gap:5px; text-align:left; padding:6px 10px; min-height:42px; font-size:14px; border-radius:16px }
-#models button[aria-pressed=true] { background:var(--hover); color:white }
-#models button:focus-visible { outline-offset:-2px }
+#toolPicker { width:max-content; min-width:190px; padding:5px }
+:is(#models,#toolPicker) button { display:flex; width:100%; justify-content:space-between; gap:5px; text-align:left; padding:6px 10px; min-height:42px; font-size:14px; border-radius:16px }
+#models button[aria-pressed=true],#toolPicker [aria-checked=true] { background:var(--hover); color:white }
+#toolPicker [aria-checked=false] svg { visibility:hidden }
+:is(#models,#toolPicker) button:focus-visible { outline-offset:-2px }
 #models button span { min-width:0; overflow-wrap:anywhere }
 #models small { display:block; font-size:12px; font-weight:400; color:var(--soft) }
 #models [aria-pressed=true] small { color:#ffffffd9 }

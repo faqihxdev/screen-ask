@@ -1,4 +1,4 @@
-use crate::{State, capture, delivery, icon, notice, worker};
+use crate::{State, capture, delivery, icon, notice, settings, update, worker};
 use anyhow::Result;
 use tauri::{
     AppHandle, Manager, Wry,
@@ -14,6 +14,7 @@ pub struct Controls {
     pub connect: MenuItem<Wry>,
     pub last_answer: MenuItem<Wry>,
     pub open: MenuItem<Wry>,
+    pub update: MenuItem<Wry>,
     login: CheckMenuItem<Wry>,
 }
 
@@ -44,6 +45,17 @@ fn sign_in(app: &AppHandle, change: Option<bool>) -> Result<bool> {
     Ok(login.is_enabled()?)
 }
 
+pub fn start_at_login(app: &AppHandle, change: Option<bool>) -> Result<bool> {
+    let result = sign_in(app, change);
+    if change.is_some() {
+        let _ = app
+            .state::<Controls>()
+            .login
+            .set_checked(sign_in(app, None).unwrap_or(false));
+    }
+    result
+}
+
 pub const SHORTCUT: &str = if cfg!(windows) {
     "Win + Shift + D"
 } else {
@@ -64,6 +76,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         MenuItem::with_id(app, "last-answer", "Last quick answer", false, None::<&str>)?;
     let review = MenuItem::with_id(app, "review", "Show notification", false, None::<&str>)?;
     let connect = MenuItem::with_id(app, "connect", "Connect to T3 Code…", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let login = CheckMenuItem::with_id(
         app,
         "login",
@@ -72,6 +85,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         sign_in(app, None).unwrap_or(false),
         None::<&str>,
     )?;
+    let update = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit ScreenAsk", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let end = PredefinedMenuItem::separator(app)?;
@@ -83,6 +97,8 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
             &last_answer,
             &review,
             &sep,
+            &settings,
+            &update,
             &connect,
             &login,
             &end,
@@ -95,6 +111,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
         connect,
         open,
         last_answer,
+        update,
         login,
     });
     let mut tooltip = if cfg!(windows) {
@@ -116,14 +133,18 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 capture::start(&app);
             }),
             "last-answer" => worker(app, |app| crate::answer::restore(&app)),
+            "settings" => settings::open(app),
             "connect" => notice::connect(app),
             "review" => {
                 if !crate::is_active(app)
                     && let Some(window) = app.get_webview_window("notice")
                 {
                     let _ = window.set_focus();
-                    let _ = window
-                        .eval("document.querySelector('#action:not([hidden]), .close').focus()");
+                    let _ = window.eval(
+                        "[...document.querySelectorAll('.reply textarea, #action, .close')]
+                            .sort((a, b) => b.matches('textarea') - a.matches('textarea'))
+                            .find(e => e.offsetWidth).focus()",
+                    );
                 }
             }
             "open" => {
@@ -137,11 +158,8 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 delivery::open(app, link);
             }
             "login" => {
-                let controls = app.state::<Controls>();
-                if sign_in(app, controls.login.is_checked().ok()).is_err() {
-                    let _ = controls
-                        .login
-                        .set_checked(sign_in(app, None).unwrap_or(false));
+                let checked = app.state::<Controls>().login.is_checked().ok();
+                if start_at_login(app, checked).is_err() {
                     notice::show(
                         app,
                         notice::Notice::plain(
@@ -150,7 +168,9 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                         ),
                     );
                 }
+                settings::refresh(app);
             }
+            "update" => worker(app, |app| update::run(&app)),
             "quit" => app.exit(0),
             _ => (),
         });

@@ -5,9 +5,10 @@ const routes = (() => {
   const list = $("#projects"), search = $(".search input"), back = $("#back");
   const resetScrollbar = overlayScrollbar(list);
   const scratch = {id:null,title:"Scratch"};
-  let directory, pending, scope, previous, options = [], active = 0;
+  let tool, directory, pending, scope, previous, options = [], active = 0;
   let project = scratch, thread = null;
   let rendered, threadText;
+  let noun, place;
 
   function icon(id) {
     const copy = $(id).cloneNode(true);
@@ -19,7 +20,7 @@ const routes = (() => {
   function summary(t) {
     if (["preparing","queued","starting","running"].includes(t.status)) return "Running";
     if (t.status === "waiting") return "Waiting";
-    const minutes = Math.floor((Date.now() - Date.parse(t.updated))/60000);
+    const minutes = Math.floor((Date.now() - (Number(t.updated) || Date.parse(t.updated)))/60000);
     if (!Number.isFinite(minutes)) return "";
     if (minutes < 1) return "Now";
     if (minutes < 60) return minutes + " min";
@@ -36,7 +37,7 @@ const routes = (() => {
     if (last) choose(last.project || scratch,last);
     else if (picker.hidden) {
       const alert = $("form [role=alert]");
-      alert.textContent = "No recent ScreenAsk thread available. Choose a destination.";
+      alert.textContent = "No recent ScreenAsk " + noun + " available. Choose a destination.";
       alert.hidden = false;
       layout();
     }
@@ -53,7 +54,7 @@ const routes = (() => {
     $("#chat").toggleAttribute("hidden",!thread);
     button.classList.toggle("reply",!!thread);
     $("#project span").textContent = (thread || project).title;
-    const label = thread ? "Reply in " + project.title + " / " + thread.title : "New thread in " + project.title;
+    const label = thread ? "Reply in " + project.title + " / " + thread.title : "New " + noun + " in " + project.title;
     button.title = label + " · Choose destination (Ctrl or ⌘ K)";
     button.setAttribute("aria-label",button.title);
     $("#send").title = label + " (Enter)";
@@ -62,28 +63,45 @@ const routes = (() => {
       (["Running","Waiting"].includes(summary(thread)) ? " · " + summary(thread) : "");
   }
 
-  function update(data) {
+  function use(next) {
+    if (!picker.hidden) close();
+    tool = next;
+    [noun,place] = tool.models ? ["session","folder"] : ["thread","project"];
+    project = scratch;
+    thread = null;
+    search.setAttribute("aria-label",searchAll());
+    $("section p").textContent = "No matching " + noun + "s or " + place + "s";
+    update(tool.directory);
+  }
+
+  const searchAll = () => "Search " + noun + "s and " + place + "s";
+
+  function update(data,target = tool) {
+    if (target !== tool) {
+      target.directory = data;
+      return;
+    }
     // Keep the row under the pointer stable while the user is choosing.
     if (!picker.hidden && (directory.projects.length || directory.threads.length)) {
       pending = data;
       return;
     }
-    directory = data;
+    directory = tool.directory = data;
     threadText = null;
     rendered = null;
     display();
     if (!picker.hidden) populate();
   }
 
-  async function refresh(data) {
+  async function refresh(target) {
     try {
       for (let i=0; i<12; i++) {
         const result = await invoke("destinations");
-        if (result) return update(result);
+        if (result) return update(result,target);
         await new Promise(resolve => setTimeout(resolve,250));
       }
     } catch {}
-    update({...data,unavailable:true});
+    update({...target.directory,unavailable:true},target);
   }
 
   function close() {
@@ -131,7 +149,7 @@ const routes = (() => {
       row.setAttribute("aria-selected",selected);
       const name = document.createElement("span");
       name.className = "name";
-      name.textContent = t ? t.title : scope ? "New thread in " + p.title : p.title;
+      name.textContent = t ? t.title : scope ? "New " + noun + " in " + p.title : p.title;
       row.append(icon(t ? "#chat" : "#folder"),name);
       if (t) {
         const meta = document.createElement("span");
@@ -146,14 +164,15 @@ const routes = (() => {
         row.append(recent);
       }
       if (selected) row.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>');
+      if (!t && p.id && tool.models) row.title = p.id;
       const canBrowse = !t && !scope;
       if (canBrowse) {
         const more = document.createElement("span");
         more.className = "browse";
-        more.title = "Browse threads in " + p.title;
+        more.title = "Browse " + noun + "s in " + p.title;
         more.append(icon(".chevron"));
         row.append(more);
-        row.setAttribute("aria-description","Right arrow to browse threads");
+        row.setAttribute("aria-description","Right arrow to browse " + noun + "s");
       }
       row.onclick = e => {
         if (canBrowse && e.target.closest(".browse")) {
@@ -198,17 +217,17 @@ const routes = (() => {
     options = [];
     active = 0;
     if (scope && !q) group(scope.title,[{p:scope}]);
-    const newThreads = () => group("New thread in",projects.map(p => ({p})));
+    const newThreads = () => group("New " + noun + " in",projects.map(p => ({p})));
     if (q && !scope) newThreads();
     const count = parseFloat(picker.style.maxHeight) < 370 ? 2 : 3;
-    group(scope ? "Threads in " + scope.title : q ? "Matching threads" : "Recent threads",
+    group(scope ? noun[0].toUpperCase() + noun.slice(1) + "s in " + scope.title : (q ? "Matching " : "Recent ") + noun + "s",
       (q || scope ? threads : threads.slice(0,count)).map(t => ({p:t.project || scratch,t})));
     if (!q && !scope) newThreads();
     $("section p").hidden = !!options.length;
     $("#dismiss").title = q ? "Clear search" : "Close (Esc)";
     $("#dismiss").setAttribute("aria-label",q ? "Clear search" : "Close picker");
     $("#pickerHint").textContent = directory.unavailable ? "Couldn’t refresh threads. Try Refresh projects." :
-      scope ? "← All destinations · Enter Choose" : "↑ ↓ Navigate · Enter Choose · → Browse project";
+      scope ? "← All destinations · Enter Choose" : "↑ ↓ Navigate · Enter Choose · → Browse " + place;
     resetResults();
   }
 
@@ -229,7 +248,7 @@ const routes = (() => {
     scope = p;
     back.hidden = !p;
     $("#glass").toggleAttribute("hidden",!!p);
-    search.placeholder = p ? "Search in " + p.title : "Search threads and projects";
+    search.placeholder = p ? "Search in " + p.title : searchAll();
     search.value = restore ? previous.query : "";
     populate();
     if (restore) {
@@ -241,7 +260,7 @@ const routes = (() => {
   }
 
   function open() {
-    if (quickPicker.visible()) quickPicker.close();
+    openPicker()?.close();
     if (!picker.hidden) return close();
     picker.hidden = false;
     button.setAttribute("aria-expanded","true");
@@ -280,5 +299,5 @@ const routes = (() => {
   document.addEventListener("pointerdown",e => {
     if (!picker.hidden && !picker.contains(e.target) && !button.contains(e.target) && !$("main").contains(e.target)) close();
   });
-  return {open,close,key,update,refresh,resumeLast,selection:()=>({project:project.id,thread:thread?.id ?? null})};
+  return {open,close,key,use,update,refresh,resumeLast,selection:()=>({tool:tool.id,project:project.id,thread:thread?.id ?? null})};
 })();

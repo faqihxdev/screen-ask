@@ -10,12 +10,13 @@ document.addEventListener("contextmenu", event => {
   if (!event.target.matches("textarea,input")) event.preventDefault();
 });
 
-function copyFeedback(button,text) {
+function copyFeedback(button,read) {
   const label = button.querySelector("span") || button;
   const original = label.textContent;
   let timer;
   button.setAttribute("aria-live","polite");
   button.onclick = async () => {
+    const text = read();
     let copied = false;
     try {
       await navigator.clipboard.writeText(text);

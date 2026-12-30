@@ -18,23 +18,34 @@ Needs stable Rust, Node.js, PowerShell 7 and WebView2. Build with `cargo build -
 
 ## Prove
 
-- `target/release/screenask --check-ui` drives hidden capture, notification and Quick answer windows with generated pixels. It exits 0 when they pass.
-- A visible change needs a look at both kinds of surface. The capture overlay blurs its own page. The notification and Quick answer windows blur the live desktop through [glass.rs](desktop/src/glass.rs), which a browser cannot show. No scripted way to open them exists yet.
+- `target/release/screenask --check-ui` drives hidden capture, notification, Quick answer and Settings windows with generated pixels. It exits 0 when they pass.
+- A visible change needs a look at both kinds of surface. The capture overlay blurs its own page. The notification, Quick answer and Settings windows blur the live desktop through [glass.rs](desktop/src/glass.rs), which a browser cannot show. No scripted way to open them exists yet.
 - Core flows: capture, select, ask, reply notification, Quick answer, Resume.
 - Window code differs per system, so run `--check-ui` on the Mac too when it changes.
 - README pictures: `node desktop/icons/draw.mjs` redraws the logo everywhere, including the SVGs. `node docs/images/render.mjs` redraws the PNGs from the pages in `ui/` and the demo SVG. Its first lines say how to set it up.
 
 ## Ship
 
-Pull request into `main`, squash-merged once the `Check` workflow passes on Windows and macOS. Not released. The repository is public under the MIT license.
+Pull request into `main`, squash-merged once the `Check` workflow passes on Windows and macOS. The repository is public under the MIT license.
 
 - Changes to Markdown or `docs/` alone skip `Check`. `gh workflow run check.yml` runs it by hand.
 - Confirm the run on `main` after merging.
 - Pull requests from other people: read the diff before approving their workflow run.
-- Install: quit ScreenAsk from the tray or menu bar, then run `pwsh -File ./install.ps1` or `bash desktop/install-mac.sh`.
+- Install from source: quit ScreenAsk from the tray or menu bar, then run `pwsh -File ./install.ps1` or `bash desktop/install-mac.sh`.
 - Live check: ScreenAsk starts in the tray or menu bar.
-- Roll back: check out the earlier commit and install it.
+- Roll back: check out the earlier commit and install it. For a release, publish a higher version with the fix, because installed copies never go back to a lower one.
 - Watch: nothing. The app keeps no logs and sends no telemetry.
+
+### Release
+
+The owner publishes each release. Installed copies update from the latest published one.
+
+1. Set `version` in [desktop/Cargo.toml](desktop/Cargo.toml), the only place it lives, and run `cargo check` to update `Cargo.lock`. Merge that to `main`.
+2. Tag that commit `v<version>` and push the tag. [release.yml](.github/workflows/release.yml) builds a draft with the Windows installer, the macOS disk image and `latest.json`.
+3. Install both downloads from the draft, then publish it.
+
+- The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `MACOS_CERTIFICATE` and `MACOS_CERTIFICATE_PASSWORD`. The owner keeps the originals outside the repository.
+- Never replace the updater key: installed copies would refuse every later update. A new macOS certificate makes everyone allow Screen Recording again.
 
 ## Exceptions
 
