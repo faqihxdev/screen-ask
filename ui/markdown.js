@@ -15,7 +15,7 @@ function renderMarkdown(content,html) {
   for (const code of content.querySelectorAll("pre > code")) {
     const copy = document.createElement("button");
     copy.textContent = "Copy code";
-    copyFeedback(copy,code.textContent);
+    copyFeedback(copy,() => code.textContent);
     code.before(copy);
   }
 }

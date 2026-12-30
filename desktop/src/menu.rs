@@ -140,8 +140,11 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                     && let Some(window) = app.get_webview_window("notice")
                 {
                     let _ = window.set_focus();
-                    let _ = window
-                        .eval("document.querySelector('#action:not([hidden]), .close').focus()");
+                    let _ = window.eval(
+                        "[...document.querySelectorAll('.reply textarea, #action, .close')]
+                            .sort((a, b) => b.matches('textarea') - a.matches('textarea'))
+                            .find(e => e.offsetWidth).focus()",
+                    );
                 }
             }
             "open" => {

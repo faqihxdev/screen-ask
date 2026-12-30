@@ -89,6 +89,65 @@ fn uploads_then_replies_once_even_if_confirmation_is_missing() {
 }
 
 #[test]
+fn typed_reply_continues_the_same_thread_once_and_waits_for_its_own_run() {
+    let launch = crate::Launch {
+        thread_id: "t".into(),
+        run_id: "first".into(),
+        link: Some("link".into()),
+    };
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = local_client(&server);
+    let service = thread::spawn(move || {
+        let sent = exchange(
+            &server,
+            "/mcp",
+            json!({"threadId":"t","messageId":"m","runId":"second","status":"running","delivery":"started"}),
+        );
+        assert_eq!(sent["name"], "t3_thread_send");
+        assert_eq!(
+            sent["arguments"],
+            json!({"threadId":"t","message":"And by train?"})
+        );
+        let wait = exchange(
+            &server,
+            "/mcp",
+            json!({"threadId":"t","runId":"second","status":"completed","timedOut":false}),
+        );
+        assert_eq!(wait["arguments"]["runId"], "second");
+        exchange(
+            &server,
+            "/mcp",
+            json!({"recentRuns":[{"runId":"second","status":"completed"},{"runId":"first","status":"completed"}],
+            "items":[{"type":"assistant_message","runId":"first","text":"90 minutes","position":2},
+            {"type":"assistant_message","runId":"second","text":"40 minutes","position":4}]}),
+        );
+    });
+    let next = client.send(&launch, "And by train?").unwrap();
+    assert_eq!(next.link.as_deref(), Some("link"));
+    let update = client.wait_for_reply(&next, false).unwrap();
+    assert_eq!(update.answer.as_deref(), Some("40 minutes"));
+    service.join().unwrap();
+
+    for response in [
+        json!({}),
+        json!({"threadId":"other","runId":"second"}),
+        json!({"code":"thread_not_sendable","message":"Blocked"}),
+    ] {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = local_client(&server);
+        let service = thread::spawn(move || {
+            exchange(&server, "/mcp", response);
+            server
+        });
+        let error = client.send(&launch, "And by train?").err().unwrap();
+        assert!(error.is::<Unconfirmed>());
+        let server = service.join().unwrap();
+        server.set_nonblocking(true).unwrap();
+        assert!(server.accept().is_err(), "sent again");
+    }
+}
+
+#[test]
 fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut client = local_client(&server);

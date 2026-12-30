@@ -3,7 +3,7 @@ const PROMPT = "Set up ScreenAsk for me by following https://github.com/faqihxde
 const native = window.__TAURI__.window.getCurrentWindow();
 const card = $("article"), content = $("#content");
 overlayScrollbar(content);
-copyFeedback($("#agent"),PROMPT);
+copyFeedback($("#agent"),() => PROMPT);
 
 function make(tag,props,...children) {
   const node = Object.assign(document.createElement(tag),props);

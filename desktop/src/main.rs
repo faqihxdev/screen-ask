@@ -12,7 +12,10 @@ mod menu;
 mod notice;
 #[cfg(feature = "perf")]
 mod perf;
+mod session;
+mod sessions;
 mod settings;
+mod tools;
 mod update;
 
 use std::sync::{
@@ -30,6 +33,7 @@ struct State {
     frame: Mutex<Option<capture::Frozen>>,
     last_area: Mutex<Option<capture::Area>>,
     destinations: Mutex<destinations::Destinations>,
+    sessions: Mutex<sessions::Sessions>,
     answers: Mutex<answer::Answers>,
     notices: Mutex<notice::Queue>,
 }
@@ -62,6 +66,8 @@ fn main() {
             notice::content,
             notice::resize,
             notice::resolve,
+            session::reply,
+            session::checked,
             settings::settings,
             settings::change_settings,
             settings::add_folders,
@@ -101,7 +107,8 @@ fn main() {
                 };
                 #[cfg(feature = "perf")]
                 perf::mark(app.handle(), "overlay");
-                capture::open_overlay(app.handle(), monitor, frame)?;
+                let card = tools::Card::sample(app.handle());
+                capture::open_overlay(app.handle(), monitor, frame, card)?;
                 std::thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_secs(20));
                     std::process::exit(2);
@@ -138,6 +145,8 @@ fn main() {
                 .lock()
                 .unwrap()
                 .restore(handle);
+            sessions::restore(handle);
+            tools::prune(handle);
             let shortcut = if cfg!(windows) {
                 "Super+Shift+D"
             } else {

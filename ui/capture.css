@@ -43,19 +43,23 @@ aside { bottom:32px; padding:10px 18px; border-radius:15px; gap:5px; font-weight
 aside span { color:var(--soft); font-weight:400 }
 kbd { font:500 12px system-ui; border:1px solid #ffffff38; border-bottom-width:2px; padding:2px 7px; border-radius:6px; margin:0 2px; background:var(--fill) }
 form { position:fixed; width:min(484px,100vw - 24px); border-radius:22px; padding:14px 12px 11px }
+form.wide { width:min(560px,100vw - 24px) }
 form:focus-within { border-color:#ffffff52 }
 form > .scroll-area { margin:2px 0 }
 textarea { display:block; padding:0 6px; width:100%; min-height:32px; max-height:138px; scroll-padding-block:8px; outline:0; resize:none; font-size:16px; line-height:23px; user-select:text }
 @media(max-height:600px){ textarea { max-height:92px } }
 textarea::placeholder,input::placeholder { color:var(--soft); opacity:1 }
 footer { display:flex; gap:10px; align-items:center; margin-top:7px }
-#project,#resume { min-width:0; max-width:55%; padding:0 10px; border:1px solid var(--line); border-radius:22px; font-size:13px; background:var(--fill) }
+#tool,#project,#resume { min-width:0; max-width:55%; padding:0 10px; border:1px solid var(--line); border-radius:22px; font-size:13px; background:var(--fill) }
+#tool { flex:none; max-width:32% }
+.wide #resume { flex:none; min-width:36px; padding:0 9px }
+.wide #resume span { display:none }
 #project.reply { max-width:calc(100% - 46px) }
 #resume { color:#ddd; flex-shrink:2 }
 #route { font-size:12px; color:var(--soft); padding:7px 6px 0; overflow-wrap:anywhere }
-#resume:hover,#project:hover,#project[aria-expanded=true] { background:var(--hover) }
-#project span,#resume span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-#project svg,#resume svg { width:16px; height:16px }
+#resume:hover,:is(#tool,#project):is(:hover,[aria-expanded=true]) { background:var(--hover) }
+:is(#tool,#project,#resume) span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+:is(#tool,#project,#resume) svg { width:16px; height:16px }
 .chevron { color:var(--soft) }
 #send { margin-left:auto; padding:0; border-radius:50%; background:white; color:black }
 #send:hover { background:#ddd }
@@ -81,7 +85,7 @@ section { position:absolute; left:0; border-radius:22px; width:min(446px,100%); 
 .browse { display:flex; justify-content:center; align-items:center; align-self:stretch; flex:none; width:36px; margin:-4px -8px -4px 0; border-radius:14px }
 .browse:hover { background:var(--hover) }
 .browse svg { transform:rotate(-90deg); color:inherit; width:16px }
-#project[aria-expanded=true] .chevron { transform:rotate(180deg) }
+[aria-expanded=true] .chevron { transform:rotate(180deg) }
 p,[role=alert] { padding:6px 16px; color:#ddd }
 @media(max-width:540px) { nav {gap:1px} nav button {padding:0 6px} }
 @media(max-width:460px) {

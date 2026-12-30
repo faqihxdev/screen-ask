@@ -1,0 +1,19 @@
+.reply { flex:none; margin:9px 0 0 -4px }
+.reply .field { display:flex; align-items:flex-end; gap:6px; padding:3px 3px 3px 13px; border:1px solid var(--line); border-radius:19px; background:var(--fill); cursor:text }
+.reply .field:focus-within { border-color:#ffffff73 }
+.reply .scroll-area { flex:1; min-width:0; margin:0 }
+.reply textarea { display:block; width:100%; padding:5px 12px 5px 0; max-height:90px; outline:0; resize:none; font-size:14px; line-height:20px; user-select:text; -webkit-user-select:text }
+.reply textarea::placeholder { color:var(--soft); opacity:1 }
+.reply textarea:read-only { color:var(--soft) }
+#note { max-height:7em; overflow-y:auto; margin:0 4px 7px; color:#ffd9a8; font-size:13px; overflow-wrap:anywhere }
+#send { flex:none; min-width:30px; min-height:30px; padding:0; border-radius:15px; background:white; color:black; font-size:13px }
+#send:hover { background:#dedede }
+#send:disabled { background:var(--hover); color:#ffffffa6 }
+#send svg { width:16px; height:16px; stroke-width:2.3 }
+#send .spinner { display:none }
+.reply.again #send { padding:0 12px }
+.reply.again #send svg, .reply:not(.again) #send span, .reply.busy #send .arrow { display:none }
+.reply.busy #send { background:none; color:white }
+.reply.busy #send .spinner { display:block }
+@media(prefers-reduced-motion:no-preference) { #send .spinner { animation:spin .9s linear infinite } }
+@keyframes spin { to { transform:rotate(360deg) } }

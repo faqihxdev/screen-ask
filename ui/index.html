@@ -10,6 +10,7 @@
 <script defer src="scrollbar.js"></script>
 <script defer src="destinations.js"></script>
 <script defer src="quick.js"></script>
+<script defer src="tools.js"></script>
 <script defer src="capture.js"></script>
 <body>
 <main tabindex="-1" aria-label="Select part of your screen">
@@ -44,6 +45,9 @@
     <textarea rows="1" aria-label="Ask T3 Code" title="Enter to send · Ctrl or ⌘ Enter for Quick answer · Shift + Enter for newline" placeholder="Ask T3 about this selection…" spellcheck="true"></textarea>
   </div>
   <footer>
+    <button id="tool" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="toolPicker" aria-keyshortcuts="Control+t Meta+t" hidden>
+      <span></span><svg class="chevron"><path d="m7 10 5 5 5-5"/></svg>
+    </button>
     <button id="project" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="picker" aria-keyshortcuts="Control+k Meta+k">
       <svg id="folder"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
       <svg id="chat" hidden><path d="M6 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 4Z"/></svg>
@@ -75,6 +79,7 @@
     <p role="status" hidden>No matching threads or projects</p>
     <div id="pickerHint">↑ ↓ Navigate · Enter Choose · → Browse project</div>
   </section>
+  <section id="toolPicker" class="panel" role="menu" aria-label="Choose tool" hidden></section>
   <section id="modelPicker" class="panel" role="dialog" aria-label="Quick answer settings" hidden>
     <div class="search">
       <svg><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-2 5 6 6"/></svg>

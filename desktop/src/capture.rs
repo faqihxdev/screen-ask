@@ -1,8 +1,13 @@
-use crate::{State, delivery, notice, settings, worker};
+use crate::{
+    State, delivery, notice, sessions, settings,
+    tools::{self, Card, Chat, Choice, Target},
+    worker,
+};
+use agent_tools::Settings;
 use anyhow::{Context, Result};
 use capture_core::{Frame, Selection};
-use std::sync::atomic::Ordering;
-use t3_client::{Client, Destination, Model, QuickModel, Submission};
+use std::sync::{Arc, atomic::Ordering};
+use t3_client::{Client, Destination, Model, Submission};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 #[derive(PartialEq)]
@@ -18,6 +23,7 @@ pub struct Frozen {
     monitor: tauri::Monitor,
     models: Vec<Model>,
     display: Display,
+    card: Card,
 }
 
 pub struct Area {
@@ -29,7 +35,9 @@ pub struct Area {
 pub struct Metadata {
     width: u32,
     height: u32,
-    destinations: crate::destinations::Destinations,
+    tools: Vec<Choice>,
+    /// Id of the tool to start with.
+    tool: String,
     refresh: bool,
     previous: Option<[u32; 4]>,
 }
@@ -42,23 +50,23 @@ pub fn start(app: &AppHandle) {
         return;
     }
     worker(app, |app| {
-        // Only T3 Code can take a capture so far.
-        if !agent_tools::Settings::load().is_ok_and(|s| s.t3_enabled()) {
+        let settings = Settings::load().ok();
+        let t3 = settings.as_ref().is_some_and(Settings::t3_enabled);
+        let card = settings.map(|s| Card::new(s, Client::paired()));
+        let Some(card) = card.filter(|card| !card.is_empty()) else {
             finish(&app);
-            settings::open(&app);
-            return;
-        }
-        if !Client::paired() {
-            finish(&app);
-            if app.get_webview_window("notice").is_none() {
+            if !t3 {
+                settings::open(&app);
+            } else if app.get_webview_window("notice").is_none() {
                 delivery::pairing(&app);
             }
             return;
-        }
+        };
+        tools::prune(&app);
         if popups(&app, false) {
             std::thread::sleep(std::time::Duration::from_millis(70));
         }
-        if begin(&app).is_err() {
+        if begin(&app, card).is_err() {
             if let Some(window) = app.get_webview_window("capture") {
                 let _ = window.destroy();
             }
@@ -83,7 +91,11 @@ fn popups(app: &AppHandle, show: bool) -> bool {
     for (label, window) in app.webview_windows() {
         if label == "notice" || label.starts_with("answer-") {
             found = true;
-            let _ = if show { window.show() } else { window.hide() };
+            let _ = if show {
+                notice::present(&window)
+            } else {
+                window.hide()
+            };
         }
     }
     found
@@ -110,7 +122,7 @@ fn permission() -> Result<()> {
     Ok(())
 }
 
-fn begin(app: &AppHandle) -> Result<()> {
+fn begin(app: &AppHandle, card: Card) -> Result<()> {
     #[cfg(target_os = "macos")]
     permission()?;
     let monitor = active_monitor(app)?;
@@ -132,10 +144,15 @@ fn begin(app: &AppHandle) -> Result<()> {
     for p in frame.rgba.as_chunks_mut::<4>().0 {
         p[3] = 255;
     }
-    open_overlay(app, monitor, frame)
+    open_overlay(app, monitor, frame, card)
 }
 
-pub fn open_overlay(app: &AppHandle, monitor: tauri::Monitor, frame: Frame) -> Result<()> {
+pub fn open_overlay(
+    app: &AppHandle,
+    monitor: tauri::Monitor,
+    frame: Frame,
+    card: Card,
+) -> Result<()> {
     let display = Display {
         name: monitor.name().cloned(),
         origin: (monitor.position().x, monitor.position().y),
@@ -147,6 +164,7 @@ pub fn open_overlay(app: &AppHandle, monitor: tauri::Monitor, frame: Frame) -> R
         monitor: monitor.clone(),
         models: Vec::new(),
         display,
+        card,
     });
     let window = WebviewWindowBuilder::new(app, "capture", WebviewUrl::App("index.html".into()))
         .title("ScreenAsk")
@@ -225,8 +243,8 @@ pub fn metadata(app: AppHandle, window: WebviewWindow) -> Result<Metadata, Strin
     let state = app.state::<State>();
     let frame = state.frame.lock().unwrap();
     let frame = frame.as_ref().ok_or("No capture")?;
-    let destinations = state.destinations.lock().unwrap().clone();
-    let refresh = !crate::smoke_test() && destinations.stale();
+    let stale = state.destinations.lock().unwrap().stale();
+    let refresh = !crate::smoke_test() && frame.card.t3 && stale;
     let previous = state
         .last_area
         .lock()
@@ -237,7 +255,8 @@ pub fn metadata(app: AppHandle, window: WebviewWindow) -> Result<Metadata, Strin
     Ok(Metadata {
         width: frame.image.width,
         height: frame.image.height,
-        destinations,
+        tools: frame.card.choices(&app),
+        tool: frame.card.first(&app),
         refresh,
         previous,
     })
@@ -334,21 +353,13 @@ pub async fn reveal(
                     .eval(include_str!("../../perf/interact.js"))
                     .map_err(|e| e.to_string());
             }
-            notice::show(
-                &app,
-                notice::Notice::reply(
-                    "Test".into(),
-                    "**Synthetic** notification with `code`. ".repeat(40),
-                    None,
-                ),
-            );
-            notice::show(&app, notice::Notice::plain("Second", "Queued reply"));
-        } else if notice::content(app.clone(), window.clone())?.title == "Test" {
+            crate::session::check_card(&window).map_err(|e| e.to_string())?;
+        } else if notice::conversation(&app).is_some() {
             if !notice::check_resize(&window).await {
                 app.exit(5);
                 return Ok(());
             }
-            notice::resolve(app, window, false).await;
+            crate::session::check(&window).map_err(|e| e.to_string())?;
         } else if crate::answer::check(&app).is_err() {
             app.exit(6);
         }
@@ -357,11 +368,11 @@ pub async fn reveal(
     if window.label() == "notice" && crate::is_active(&app) {
         return Ok(());
     }
-    window.show().map_err(|e| e.to_string())?;
-    if window.label() == "capture" {
-        window.set_focus().map_err(|e| e.to_string())?;
+    if window.label() != "capture" {
+        return notice::present(&window).map_err(|e| e.to_string());
     }
-    Ok(())
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -405,51 +416,58 @@ pub async fn submit(
     window: WebviewWindow,
     selection: Selection,
     message: String,
-    project: Option<String>,
-    thread: Option<String>,
-    quick: Option<QuickModel>,
+    target: Target,
 ) -> Result<(), String> {
+    enum Job {
+        T3(Destination),
+        Tool(Chat),
+    }
     if window.label() != "capture" || message.trim().is_empty() {
         return Err("Type a question to send.".into());
     }
     let state = app.state::<State>();
     let mut slot = state.frame.lock().unwrap();
-    let destination = if let Some(selection) = quick {
-        if project.is_some()
-            || thread.is_some()
-            || !slot
-                .as_ref()
-                .is_some_and(|f| f.models.iter().any(|m| m.accepts(&selection)))
-        {
+    let frozen = slot.as_ref().ok_or("Capture closed.")?;
+    let tool = target.tool.clone();
+    let job = if tool != tools::T3 {
+        Job::Tool(frozen.card.chat(&app, target, &message)?)
+    } else if !frozen.card.t3 {
+        return Err("Choose another tool.".into());
+    } else if let Some(selection) = target.quick {
+        if !frozen.models.iter().any(|m| m.accepts(&selection)) {
             return Err("Choose an available Quick answer model.".into());
         }
-        Destination::Quick(selection)
+        Job::T3(Destination::Quick(selection))
     } else {
-        state
-            .destinations
-            .lock()
-            .unwrap()
-            .resolve(project, thread)?
+        let places = state.destinations.lock().unwrap();
+        Job::T3(places.resolve(target.project, target.thread)?)
     };
     let frame = slot.take().ok_or("Capture closed.")?;
     drop(slot);
+    sessions::used(&app, tool, frame.card.default.clone());
     *state.last_area.lock().unwrap() = Some(Area {
         display: frame.display,
         rect: selection.rect,
     });
     let _ = window.destroy();
     worker(&app, move |app| match frame.image.encode(selection) {
-        Ok(png) => delivery::send(
-            &app,
-            Submission {
-                destination,
-                message,
-                request_id: uuid::Uuid::new_v4(),
-                png,
-            },
-            false,
-            frame.monitor,
-        ),
+        Ok(png) => match job {
+            Job::T3(destination) => delivery::send(
+                &app,
+                Submission {
+                    destination,
+                    message,
+                    request_id: uuid::Uuid::new_v4(),
+                    png,
+                },
+                false,
+                frame.monitor,
+            ),
+            Job::Tool(mut chat) => {
+                chat.capture = Some(Arc::new(tools::Capture { message, png }));
+                tools::send(&app, chat, Some(frame.monitor));
+            }
+        },
         Err(_) => notice::show(
             &app,
             notice::Notice::plain("Couldn’t prepare this image", "Select the area again."),
