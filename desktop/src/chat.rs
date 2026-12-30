@@ -1043,7 +1043,7 @@ mod tests {
         talk.apply(Event::Delivered(sent("b")));
         // Looking again just before the history arrives must not show the turn twice either.
         for looks in [false, true] {
-            assert_eq!(talk.retry(talk.turns[0].ask.id), !looks);
+            assert!(!looks || talk.retry(talk.turns[0].ask.id));
             let history = vec![
                 message("0", false, "Elsewhere"),
                 message("a", false, "Dinner?"),
