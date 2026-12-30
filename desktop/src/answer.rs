@@ -117,8 +117,7 @@ pub fn label(model: &QuickModel) -> String {
         "gemini-4-neon" => "Gemini 4 Neon",
         id => id,
     };
-    let fast = model.options.get("fastMode").is_some_and(|v| v == true);
-    format!("{name}{}", if fast { " · Fast" } else { "" })
+    name.to_string()
 }
 
 pub fn follow(app: &AppHandle, session: Session, monitor: &Monitor, model: String) {
