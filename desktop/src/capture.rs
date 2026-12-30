@@ -170,23 +170,27 @@ pub fn open_overlay(
         display,
         card,
     });
-    let window = WebviewWindowBuilder::new(app, "capture", WebviewUrl::App("index.html".into()))
-        .title("ScreenAsk")
-        .visible(false)
-        .decorations(false)
-        .shadow(false)
-        .skip_taskbar(true)
-        .resizable(false)
-        .always_on_top(true)
-        .visible_on_all_workspaces(true)
-        .on_navigation(|url| {
-            matches!(
-                (url.scheme(), url.host_str()),
-                ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
-            ) && matches!(url.path(), "/" | "/index.html")
-        })
-        .disable_drag_drop_handler()
-        .build()?;
+    let window = crate::awake(WebviewWindowBuilder::new(
+        app,
+        "capture",
+        WebviewUrl::App("index.html".into()),
+    ))
+    .title("ScreenAsk")
+    .visible(false)
+    .decorations(false)
+    .shadow(false)
+    .skip_taskbar(true)
+    .resizable(false)
+    .always_on_top(true)
+    .visible_on_all_workspaces(true)
+    .on_navigation(|url| {
+        matches!(
+            (url.scheme(), url.host_str()),
+            ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+        ) && matches!(url.path(), "/" | "/index.html")
+    })
+    .disable_drag_drop_handler()
+    .build()?;
     #[cfg(windows)]
     {
         disable_transitions(&window)?;

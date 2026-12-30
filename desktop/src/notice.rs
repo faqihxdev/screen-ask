@@ -102,7 +102,9 @@ pub fn show(app: &AppHandle, notice: Notice) {
     resume(app);
 }
 
-/// Takes away what an open chat already says.
+/// Takes away what an open chat already says. Call it once the chat's window is built: on macOS a
+/// window built just after another is destroyed can take its id and get the event that says the
+/// old one is gone (tauri-apps/tauri#16717).
 pub fn forget(app: &AppHandle, chat: &Arc<Chat>) {
     let state = app.state::<State>();
     let mut queue = state.notices.lock().unwrap();
@@ -169,25 +171,29 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
         bounds.position.x + bounds.size.width as i32 - ((width + margin) * scale) as i32,
         bounds.position.y + bounds.size.height as i32 - ((height + margin) * scale) as i32,
     );
-    let window = WebviewWindowBuilder::new(app, "notice", WebviewUrl::App("notice.html".into()))
-        .title("ScreenAsk")
-        .inner_size(width, height)
-        .transparent(true)
-        .shadow(false)
-        .decorations(false)
-        .resizable(false)
-        .skip_taskbar(true)
-        .focused(false)
-        .accept_first_mouse(true)
-        .always_on_top(true)
-        .visible(false)
-        .on_navigation(|url| {
-            matches!(
-                (url.scheme(), url.host_str()),
-                ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
-            ) && url.path() == "/notice.html"
-        })
-        .build()?;
+    let window = crate::awake(WebviewWindowBuilder::new(
+        app,
+        "notice",
+        WebviewUrl::App("notice.html".into()),
+    ))
+    .title("ScreenAsk")
+    .inner_size(width, height)
+    .transparent(true)
+    .shadow(false)
+    .decorations(false)
+    .resizable(false)
+    .skip_taskbar(true)
+    .focused(false)
+    .accept_first_mouse(true)
+    .always_on_top(true)
+    .visible(false)
+    .on_navigation(|url| {
+        matches!(
+            (url.scheme(), url.host_str()),
+            ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+        ) && url.path() == "/notice.html"
+    })
+    .build()?;
     crate::glass::apply(&window);
     #[cfg(windows)]
     window.set_position(position)?;
@@ -358,8 +364,9 @@ pub async fn check(app: &AppHandle, window: WebviewWindow) {
     if !chat && !last && !check_resize(&window).await {
         return app.exit(5);
     }
-    resolve(app.clone(), window, chat).await;
+    // The chat's window comes first, for the reason in `forget`.
     if !chat && last && chat::check(app).is_err() {
-        app.exit(6);
+        return app.exit(6);
     }
+    resolve(app.clone(), window, chat).await;
 }
