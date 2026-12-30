@@ -1,4 +1,4 @@
-use crate::{Output, Reply, Request, Status, Tool, home, preset, scratch};
+use crate::{Event, Output, Reply, Request, Status, Tool, home, output::Reader, preset, scratch};
 use anyhow::{Context, Result};
 use std::{
     env,
@@ -12,8 +12,9 @@ use std::{
 
 const TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
-/// Runs the tool to completion and parses its reply. Blocks; call it from a worker thread.
-pub fn run(request: &Request) -> Result<Reply> {
+/// Runs the tool to completion, reports what it writes and does, and returns its reply.
+/// Blocks; call it from a worker thread.
+pub fn run(request: &Request, sink: &mut dyn FnMut(Event)) -> Result<Reply> {
     let tool = request.tool;
     let template = match request.session {
         Some(_) => tool
@@ -40,7 +41,7 @@ pub fn run(request: &Request) -> Result<Reply> {
     );
     let mut command = command(&args)?;
     command.current_dir(folder);
-    execute(tool, command, TIMEOUT)
+    execute(tool, command, TIMEOUT, sink)
 }
 
 /// Starts the tool's `open` command detached. Built-in commands get a new terminal window.
@@ -326,12 +327,19 @@ fn node_script(path: &Path) -> bool {
     path.extension().is_none() && first.starts_with("#!") && first.contains("node")
 }
 
-fn execute(tool: &Tool, mut command: Command, timeout: Duration) -> Result<Reply> {
+fn execute(
+    tool: &Tool,
+    mut command: Command,
+    timeout: Duration,
+    sink: &mut dyn FnMut(Event),
+) -> Result<Reply> {
     // Files, not pipes: a process the agent leaves running would hold a pipe open.
-    let (mut stdout, mut stderr) = (tempfile::tempfile()?, tempfile::tempfile()?);
+    let (output, mut stderr) = (tempfile::NamedTempFile::new()?, tempfile::tempfile()?);
+    // Opened again, because a cloned handle would move the place the tool writes at.
+    let mut stdout = output.reopen()?;
     command
         .stdin(Stdio::null())
-        .stdout(stdout.try_clone()?)
+        .stdout(output.as_file().try_clone()?)
         .stderr(stderr.try_clone()?);
     #[cfg(windows)]
     {
@@ -344,8 +352,19 @@ fn execute(tool: &Tool, mut command: Command, timeout: Duration) -> Result<Reply
     let mut child = command
         .spawn()
         .with_context(|| format!("Couldn’t start {}.", tool.name))?;
-    let exit = wait(&mut child, timeout)?;
-    let mut reply = tool.output.parse(&read(&mut stdout)?);
+    let mut reader = Reader::new(tool.output, sink);
+    let mut bytes = vec![0; 64 * 1024];
+    let mut advance = || -> io::Result<()> {
+        loop {
+            match stdout.read(&mut bytes)? {
+                0 => return Ok(()),
+                read => reader.feed(&bytes[..read]),
+            }
+        }
+    };
+    let exit = wait(&mut child, timeout, &mut advance)?;
+    advance()?;
+    let mut reply = reader.finish();
     let failed = matches!(reply.status, Status::Failed(_));
     match exit {
         None => {
@@ -372,12 +391,17 @@ fn execute(tool: &Tool, mut command: Command, timeout: Duration) -> Result<Reply
     Ok(reply)
 }
 
-fn wait(child: &mut Child, timeout: Duration) -> io::Result<Option<ExitStatus>> {
+fn wait(
+    child: &mut Child,
+    timeout: Duration,
+    advance: &mut dyn FnMut() -> io::Result<()>,
+) -> io::Result<Option<ExitStatus>> {
     let deadline = Instant::now() + timeout;
     loop {
         if let Some(exit) = child.try_wait()? {
             return Ok(Some(exit));
         }
+        advance()?;
         if Instant::now() >= deadline {
             kill_tree(child);
             child.wait()?;
@@ -574,7 +598,8 @@ mod tests {
 
     #[test]
     fn exit_codes_decide_the_status() {
-        let run = |output, script| execute(&tool(output), shell(script), TIMEOUT).unwrap();
+        let run =
+            |output, script| execute(&tool(output), shell(script), TIMEOUT, &mut |_| ()).unwrap();
         let reply = run(Output::Text, "echo hi");
         assert_eq!(reply.status, Status::Completed);
         assert_eq!(reply.text.as_deref(), Some("hi"));
@@ -585,6 +610,25 @@ mod tests {
             reply.status,
             Status::Failed("Test returned no result.".into())
         );
+    }
+
+    #[test]
+    fn text_arrives_while_the_tool_still_runs() {
+        let script = if cfg!(windows) {
+            "echo one& ping -n 3 127.0.0.1 >nul& echo two"
+        } else {
+            "echo one; sleep 2; echo two"
+        };
+        let mut arrivals = Vec::new();
+        let reply = execute(&tool(Output::Text), shell(script), TIMEOUT, &mut |event| {
+            arrivals.push((event, Instant::now()));
+        })
+        .unwrap();
+        assert!(matches!(&arrivals[0].0, Event::Delta(text) if text.trim() == "one"));
+        let gap = arrivals.last().unwrap().1 - arrivals[0].1;
+        assert!(gap > Duration::from_secs(1), "{gap:?}");
+        let lines: Vec<_> = reply.text.as_deref().unwrap().split_whitespace().collect();
+        assert_eq!(lines, ["one", "two"]);
     }
 
     #[test]
@@ -599,6 +643,7 @@ mod tests {
             &tool(Output::Text),
             shell(script),
             Duration::from_millis(300),
+            &mut |_| (),
         )
         .unwrap();
         assert!(matches!(reply.status, Status::Failed(m) if m.starts_with("Stopped after")));

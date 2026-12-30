@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="504" viewBox="0 0 960 504" role="img" aria-labelledby="title desc">
   <title id="title">From a flight itinerary to a T3 reply</title>
-  <desc id="desc">ScreenAsk freezes a trip to Tokyo. A selection frames the flight, a pen circles the 17:30 arrival, and a question goes to Scratch. T3 replies that there are 90 minutes before dinner at 7 pm.</desc>
+  <desc id="desc">ScreenAsk freezes a trip to Tokyo. A selection frames the flight, a pen circles the 17:30 arrival, and a question goes to Scratch. A chat opens, and T3 replies that there are 90 minutes before dinner at 7 pm.</desc>
   <defs>
     <style>
       text { font-family: 'Segoe UI', -apple-system, system-ui, sans-serif }
@@ -27,8 +27,11 @@
         @keyframes placeholder { 0%,44% { opacity:1 } 45%,100% { opacity:0 } }
         @keyframes type { 0%,44% { transform:scaleX(0); animation-timing-function:steps(42,end) } 58%,100% { transform:scaleX(1) } }
         @keyframes arrow { 0%,44% { opacity:.32 } 45%,100% { opacity:1 } }
-        @keyframes start { 0%,69%,79%,100% { opacity:0 } 70%,78% { opacity:1 } }
-        @keyframes reply { 0%,79%,98%,100% { opacity:0 } 80%,97% { opacity:1 } }
+        @keyframes chat { 0%,69%,98.5%,100% { opacity:0 } 70%,98% { opacity:1 } }
+        @keyframes step1 { 0%,70%,76.1%,100% { opacity:0 } 70.5%,76% { opacity:1 } }
+        @keyframes line1 { 0%,76% { opacity:0 } 77%,100% { opacity:1 } }
+        @keyframes line2 { 0%,80% { opacity:0 } 81%,100% { opacity:1 } }
+        @keyframes step2 { 0%,76.1%,84.1%,100% { opacity:0 } 77%,84% { opacity:1 } }
         @keyframes first { 0%,23% { opacity:1 } 23.1%,100% { opacity:0 } }
         @keyframes second { 0%,23%,44.1%,100% { opacity:0 } 23.1%,44% { opacity:1 } }
         @keyframes third { 0%,44%,68.1%,100% { opacity:0 } 44.1%,68% { opacity:1 } }
@@ -53,8 +56,8 @@
     <g id="plane" fill="currentColor">
       <path d="M-17-1.5 -22-9H-18L-10-3H-3L-11-20H-5L8-3H18Q28 0 18 3H8L-5 20H-11L-3 3H-10L-18 9H-22L-17 1.5Z"/>
     </g>
-    <g id="toast">
-      <rect width="388" height="130" rx="21" class="panel"/>
+    <g id="chat">
+      <rect width="388" height="316" rx="21" class="panel"/>
       <g transform="translate(19 18)">
         <path fill="#e5e5e5" d="M1.464 1.464A5 5 0 0 0 0 5V11.5a1.5 1.5 0 0 0 3 0V5A2 2 0 0 1 3.586 3.586L3.711 3.461L1.589 1.489Z"/>
         <path fill="#ffffff" d="M1.464 1.464A5 5 0 0 1 5 0H11.5a1.5 1.5 0 0 1 0 3H5A2 2 0 0 0 3.586 3.586Z"/>
@@ -64,9 +67,19 @@
         </g>
         <circle cx="10" cy="10" r="2.917" fill="#ffffff"/>
       </g>
+      <text x="49" y="26" font-size="14" class="semibold">How long do I have before my 7 pm…</text>
+      <text x="49" y="42" font-size="12" fill="#b8b8b8">T3 Code · Scratch</text>
       <path class="icon" d="m355 22 11 11m0-11-11 11" color="#ccc"/>
-      <rect x="307" y="80" width="66" height="36" fill="white" rx="18"/>
-      <text x="340" y="103" class="key" fill="black">Open</text>
+      <path d="M0 55H388" stroke="#fff" stroke-opacity=".14"/>
+      <rect x="250" y="70" width="120" height="40" rx="10" fill="#f3f4f6" stroke="#fff" stroke-opacity=".14"/>
+      <text x="262" y="95" font-size="12" class="semibold" style="fill:#1d232b">09:25 ⋯ 17:30</text>
+      <ellipse cx="318" cy="91" rx="24" ry="13" fill="none" stroke="#111" stroke-width="2"/>
+      <rect x="62" y="118" width="308" height="38" rx="17" fill="#fff" fill-opacity=".08"/>
+      <text x="77" y="142" font-size="14">How long do I have before my 7 pm dinner?</text>
+      <rect x="11" y="262" width="366" height="42" rx="21" fill="#fff" fill-opacity=".08" stroke="#fff" stroke-opacity=".14"/>
+      <text x="26" y="288" font-size="14" fill="#b8b8b8">Reply</text>
+      <circle cx="356" cy="283" r="16" fill="#fff" fill-opacity=".14"/>
+      <path class="icon" d="M356 290V276m-6 6 6-6 6 6" color="#aaa"/>
     </g>
   </defs>
 
@@ -189,17 +202,14 @@
         </g>
       </g>
     </g>
-    <g transform="translate(554 300)" fill="white" font-size="15">
-      <g class="loop" style="--motion:start" opacity="0">
-        <use href="#toast"/>
-        <text x="49" y="33" class="semibold">Started in Scratch</text>
-        <text x="19" y="64" fill="#ccc">How long do I have before my 7 pm dinner?</text>
+    <g transform="translate(554 114)" fill="white" font-size="14">
+      <g class="loop" style="--motion:chat" opacity="0">
+        <use href="#chat"/>
+        <text class="loop" style="--motion:line1" x="19" y="184">You have <tspan class="semibold">90 minutes</tspan> from landing to dinner.</text>
+        <text class="loop" style="--motion:line2" x="19" y="206">Allow time for immigration and the train to town.</text>
       </g>
-      <g class="loop" style="--motion:reply" opacity="0">
-        <use href="#toast"/>
-        <text x="49" y="33" class="semibold">T3 replied</text>
-        <text x="19" y="64" fill="#ccc">You have 90 minutes from landing to dinner.</text>
-      </g>
+      <g class="loop" style="--motion:step1" opacity="0"><circle cx="24" cy="180" r="3.5"/><text x="37" y="185" font-size="13" fill="#b8b8b8">Working</text></g>
+      <g class="loop" style="--motion:step2" opacity="0"><circle cx="24" cy="226" r="3.5"/><text x="37" y="231" font-size="13" fill="#b8b8b8">Writing</text></g>
     </g>
   </g>
   <rect x=".5" y=".5" width="959" height="447" rx="15" stroke="#393939" fill="none"/>
@@ -222,8 +232,8 @@
     </g>
     <g class="loop" style="--motion:fourth" opacity="0">
       <rect x="11" y="466" width="68" height="30" rx="6" fill="#eee"/>
-      <text class="key" x="45" y="486" fill="#111">Open</text>
-      <text x="96" y="487">Read the preview or continue in the T3 thread.</text>
+      <text class="key" x="45" y="486" fill="#111">Reply</text>
+      <text x="96" y="487">Read the answer as it is written and ask more.</text>
     </g>
   </g>
 </svg>

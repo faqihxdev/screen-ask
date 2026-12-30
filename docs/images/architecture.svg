@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="460" viewBox="0 0 1080 460" role="img" aria-labelledby="title desc">
   <title id="title">ScreenAsk architecture</title>
-  <desc id="desc">The shortcut or tray starts a capture. The Rust desktop app passes a frozen frame to the overlay, renders the selection through capture-core, and sends the PNG and prompt through t3-client. Local T3 Code handles the model request. Replies appear in a notification.</desc>
+  <desc id="desc">The shortcut or tray starts a capture. The Rust desktop app passes a frozen frame to the overlay, renders the selection through capture-core, and sends the PNG and prompt through t3-client. Local T3 Code handles the model request. Replies appear in a chat window while they are written.</desc>
   <defs>
     <style>
       text { font: 16px 'Segoe UI', -apple-system, sans-serif; fill: #c4c4c4 }
@@ -26,7 +26,7 @@
     <text class="label" x="343" y="102">Start capture</text>
     <text class="label" x="343" y="217">Frame and</text>
     <text class="label" x="343" y="236">selection</text>
-    <text class="label" x="343" y="401">Run status</text>
+    <text class="label" x="343" y="401">Reply so far</text>
     <text class="label" x="736" y="150">Prompt, PNG,</text>
     <text class="label" x="736" y="169">destination</text>
     <text class="label" x="736" y="208">Reply</text>
@@ -41,8 +41,8 @@
   <text class="name" x="51" y="239">Capture overlay</text>
   <text x="51" y="266">Area, pen, and prompt</text>
   <rect class="node" x="32" y="328" width="244" height="94" rx="12"/>
-  <text class="name" x="51" y="367">Notifications</text>
-  <text x="51" y="394">Preview, open, or retry</text>
+  <text class="name" x="51" y="367">Chat windows</text>
+  <text x="51" y="394">Stream, reply, or retry</text>
   <rect x="411" y="104" width="258" height="181" rx="12" fill="#202020" stroke="#727272" stroke-width="1.5"/>
   <g transform="translate(433 130)">
     <path fill="#9ae600" d="M1.464 1.464A5 5 0 0 0 0 5V11.5a1.5 1.5 0 0 0 3 0V5A2 2 0 0 1 3.586 3.586L3.711 3.461L1.589 1.489Z"/>

@@ -1,31 +1,102 @@
-//! The session behind a shown reply, so a reply typed in ScreenAsk can continue it.
-use crate::{answer, delivery, notice, settings, tools, worker};
-use anyhow::Result;
-use std::{
-    borrow::Cow,
-    sync::{Arc, Mutex},
-};
-use t3_client::{Client, Launch, Update, expired};
-use tauri::{AppHandle, WebviewWindow};
+//! One agent session behind a chat, whichever tool runs it.
+use crate::{delivery, record, tools};
+use std::{borrow::Cow, path::PathBuf, sync::Arc, time::Duration};
+use tauri::{AppHandle, Manager};
 
 #[derive(Clone)]
 pub enum Session {
-    T3 {
-        launch: Launch,
-        quick: bool,
-    },
-    Tool(Box<tools::Chat>),
-    /// Stands in for a tool in `--check-ui`. Its first delivery fails.
+    T3(Box<delivery::Task>),
+    Tool(Box<tools::Command>),
+    /// Stands in for a tool in `--check-ui`. The second question fails once.
     Test {
         failed: bool,
     },
+}
+
+/// A question on its way to the tool.
+#[derive(Clone)]
+pub struct Ask {
+    pub text: String,
+    pub image: Option<Image>,
+    /// The same for every attempt, so T3 can tell a retry from a second question.
+    pub id: uuid::Uuid,
+}
+
+#[derive(Clone)]
+pub enum Image {
+    /// A capture no tool has yet.
+    Unsent(Arc<Vec<u8>>),
+    File(PathBuf),
+    Gone,
+}
+
+impl Ask {
+    pub fn new(text: String, png: Option<Vec<u8>>) -> Self {
+        Self {
+            text,
+            image: png.map(|png| Image::Unsent(png.into())),
+            id: uuid::Uuid::new_v4(),
+        }
+    }
+
+    pub fn png(&self) -> Option<&Arc<Vec<u8>>> {
+        match &self.image {
+            Some(Image::Unsent(png)) => Some(png),
+            _ => None,
+        }
+    }
+}
+
+impl Image {
+    /// An image that a session's history names.
+    pub fn found(app: &AppHandle, path: Option<PathBuf>) -> Self {
+        path.and_then(|path| record::capture(app, &path))
+            .map_or(Self::Gone, Self::File)
+    }
+
+    pub fn read(&self) -> Option<Vec<u8>> {
+        match self {
+            Self::Unsent(png) => Some(png.to_vec()),
+            Self::File(path) => std::fs::read(path).ok(),
+            Self::Gone => None,
+        }
+    }
+}
+
+pub struct Message {
+    pub agent: bool,
+    pub text: String,
+    pub images: Vec<Image>,
+    /// The T3 run it belongs to.
+    pub run: Option<String>,
+}
+
+/// What a turn reports while it runs.
+pub enum Event {
+    /// The tool has the question. This is the session from now on.
+    Delivered(Session),
+    /// Everything said in the session before this turn, and whether there is more.
+    History(Vec<Message>, bool),
+    /// The reply so far.
+    Text(String),
+    Delta(String),
+    /// The agent's current step. Empty when there is none.
+    Activity(String),
+}
+
+pub struct Done {
+    pub status: String,
+    /// The whole reply, when it differs from what the events said.
+    pub text: Option<String>,
+    /// Where the capture is now.
+    pub image: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Failure {
     NotSent,
     Expired,
-    /// The message may have arrived, so it is never sent again on its own.
+    /// The question may have arrived, so it is never sent again on its own.
     Unconfirmed,
     /// Delivered, but the reply could not be read.
     Unchecked,
@@ -34,95 +105,93 @@ pub enum Failure {
 }
 
 impl Failure {
-    fn text(&self) -> (&'static str, &str) {
+    pub fn button(&self) -> &'static str {
         match self {
-            Self::NotSent => ("Couldn’t send", "Open T3 Code and try again."),
-            Self::Expired => ("Connection expired", "Reconnect to send this."),
-            Self::Unconfirmed => (
-                "Couldn’t confirm delivery",
-                "Check the thread before sending again.",
-            ),
-            Self::Unchecked => (
-                "Couldn’t check the reply",
-                "Open the thread to check its progress.",
-            ),
-            Self::Stopped(error) => ("Couldn’t finish", error),
+            Self::NotSent | Self::Stopped(_) => "Retry",
+            Self::Expired => "Connect and retry",
+            Self::Unconfirmed => "Send again",
+            Self::Unchecked => "Check again",
         }
+    }
+
+    pub fn delivered(&self) -> bool {
+        matches!(self, Self::Unchecked | Self::Stopped(_))
     }
 }
 
+pub type Sink<'a> = &'a mut dyn FnMut(Event);
+
 impl Session {
-    /// Runs one turn and blocks until its reply. With a message, delivers it first and calls
-    /// `delivered` once the tool has it. Without one, waits for the turn already running.
+    /// Runs one turn and blocks until its reply. Without a question, waits for the turn that is
+    /// already running.
     pub fn turn(
         &mut self,
         app: &AppHandle,
-        message: Option<&str>,
+        ask: Option<&Ask>,
         reconnect: bool,
-        delivered: impl FnOnce(&Self),
-    ) -> Result<Update, Failure> {
+        sink: Sink,
+    ) -> Result<Done, Failure> {
         match self {
-            Self::T3 { launch, quick } => {
-                let quick = *quick;
-                let mut client = match delivery::connect(app, reconnect) {
-                    Ok(client) => client,
-                    Err(_) if message.is_none() => return Err(Failure::Unchecked),
-                    Err(err) if delivery::lost_access(app, &err, reconnect) => {
-                        return Err(Failure::Expired);
-                    }
-                    Err(_) => return Err(Failure::NotSent),
-                };
-                if let Some(message) = message {
-                    *launch = client.send(launch, message).map_err(|err| {
-                        if expired(&err) {
-                            delivery::lost_access(app, &err, reconnect);
-                            Failure::Expired
-                        } else {
-                            Failure::Unconfirmed
-                        }
-                    })?;
-                }
-                let launch = launch.clone();
-                delivered(self);
-                client
-                    .wait_for_reply(&launch, quick)
-                    .map_err(|_| Failure::Unchecked)
-            }
-            Self::Tool(_) => {
-                delivered(self);
-                let Self::Tool(chat) = self else {
-                    unreachable!()
-                };
-                chat.turn(app, message)
-            }
-            Self::Test { failed } => {
-                if message.is_some() && !std::mem::replace(failed, true) {
-                    return Err(Failure::NotSent);
-                }
-                delivered(self);
-                Ok(Update {
-                    status: "completed".into(),
-                    answer: Some(match message {
-                        Some(message) => format!("Echo: {message}"),
-                        None => "**90 minutes**\n\n```txt\nexample\n```".into(),
-                    }),
-                })
-            }
+            Self::T3(task) => task.turn(app, ask, reconnect, sink),
+            Self::Tool(command) => command.turn(app, ask.ok_or(Failure::Unchecked)?, sink),
+            Self::Test { failed } => test(app, ask, failed, sink),
+        }
+    }
+
+    /// Two captures with the same key belong to one chat. None until the session exists.
+    pub fn key(&self) -> Option<String> {
+        match self {
+            Self::T3(task) => Some(record::key(tools::T3, task.thread()?)),
+            Self::Tool(command) => command.key(),
+            Self::Test { .. } => None,
+        }
+    }
+
+    /// The T3 run it follows.
+    pub fn run(&self) -> Option<&str> {
+        match self {
+            Self::T3(task) => Some(&task.launch.as_ref()?.run_id),
+            _ => None,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::T3(task) => &task.title,
+            Self::Tool(command) => &command.title,
+            Self::Test { .. } => "Dinner?",
+        }
+    }
+
+    /// Where the session runs, such as "Claude Code · site".
+    pub fn place(&self) -> String {
+        match self {
+            Self::T3(task) => task.place(),
+            Self::Tool(command) => command.place(),
+            Self::Test { .. } => "Synthetic · Scratch".into(),
         }
     }
 
     pub fn title(&self, status: &str) -> Cow<'static, str> {
         match self {
-            Self::Tool(chat) => chat.title(status).into(),
+            Self::Tool(command) => command.status(status).into(),
             _ => delivery::title(status).into(),
         }
     }
 
     pub fn explain<'a>(&self, failure: &'a Failure) -> (Cow<'static, str>, &'a str) {
-        let (title, body) = failure.text();
-        match (self, failure) {
-            (Self::Tool(_), Failure::Stopped(_)) => (self.title("failed"), body),
-            _ => (title.into(), body),
+        match failure {
+            Failure::NotSent => ("Couldn’t send".into(), "Open T3 Code and try again."),
+            Failure::Expired => ("Connection expired".into(), "Reconnect to send this."),
+            Failure::Unconfirmed => (
+                "Couldn’t confirm delivery".into(),
+                "Check the thread before sending again to avoid a duplicate.",
+            ),
+            Failure::Unchecked => (
+                "Couldn’t check the reply".into(),
+                "Open the thread to check its progress.",
+            ),
+            Failure::Stopped(error) => (self.title("failed"), error),
         }
     }
 
@@ -130,299 +199,98 @@ impl Session {
     pub fn silent(&self) -> &'static str {
         match self {
             Self::Tool(_) => "The reply has no text.",
-            _ => "View the thread in T3 Code.",
+            _ => "Open the thread in T3 Code to see the result.",
         }
     }
 
-    /// The chat whose capture still needs an answer.
-    pub fn unanswered(&self) -> Option<&tools::Chat> {
+    /// Whether typed questions can ever follow in this session.
+    pub fn converses(&self) -> bool {
         match self {
-            Self::Tool(chat) if chat.capture.is_some() => Some(chat),
-            _ => None,
+            Self::Tool(command) => command.tool.resume.is_some(),
+            _ => true,
         }
     }
 
-    /// Whether a typed reply can continue the session after a turn that ended with `status`.
-    pub fn accepts(&self, status: &str) -> bool {
-        match self {
-            // T3 is waiting for an approval or an answer that only its own window can give.
-            Self::T3 { .. } => status != "waiting",
-            Self::Tool(chat) => chat.accepts(),
-            Self::Test { .. } => true,
-        }
+    /// Whether one can be sent now.
+    pub fn accepts(&self) -> bool {
+        self.converses() && (self.key().is_some() || matches!(self, Self::Test { .. }))
     }
 
-    /// Where Open leads. None when there is nothing to open.
-    pub fn opens(&self) -> Option<&str> {
+    /// Where Open leads while a turn runs, or after it. None when there is nothing to open.
+    pub fn opens(&self, busy: bool) -> Option<&str> {
         match self {
-            Self::Tool(chat) => chat.opens().then_some(&chat.tool.name),
-            _ => Some("T3"),
+            Self::T3(task) => task.thread().map(|_| "T3"),
+            Self::Tool(command) => command.opens(busy).then_some(&command.tool.name),
+            Self::Test { .. } => Some("T3"),
         }
     }
 
     pub fn open(&self, app: &AppHandle) {
         match self {
-            Self::T3 { launch, .. } => delivery::open(app, launch.link.clone()),
-            Self::Tool(chat) => chat.open(app),
+            Self::T3(task) => task.open(app),
+            Self::Tool(command) => command.open(app),
             Self::Test { .. } => (),
         }
     }
 
     /// Puts a finished Quick answer away in the tool. Returns whether it did.
     pub fn settle(&self) -> bool {
+        matches!(self, Self::T3(task) if task.settle())
+    }
+
+    pub fn reopen(&self) -> anyhow::Result<()> {
         match self {
-            Self::T3 { launch, quick } => {
-                *quick
-                    && launch.link.is_some()
-                    && Client::open(false)
-                        .and_then(|mut c| c.settle_answer(launch))
-                        .unwrap_or(false)
-            }
-            Self::Tool(_) | Self::Test { .. } => false,
-        }
-    }
-
-    pub fn reopen(&self) -> Result<()> {
-        match self {
-            Self::T3 { launch, .. } => Client::open(false)?.reopen_answer(launch),
-            Self::Tool(_) | Self::Test { .. } => Ok(()),
+            Self::T3(task) => task.reopen(),
+            _ => Ok(()),
         }
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-enum Phase {
-    #[default]
-    Idle,
-    Sending,
-    Working,
-    Failed,
-}
-
-/// What the reply box shows. `message` is on its way, or was not delivered.
-#[derive(Clone, Default, serde::Serialize)]
-pub struct Draft {
-    phase: Phase,
-    message: Option<String>,
-    note: String,
-    button: &'static str,
-    #[serde(skip)]
-    reconnect: bool,
-}
-
-impl Draft {
-    fn failed(session: &Session, failure: &Failure, message: Option<String>) -> Self {
-        let (title, hint) = session.explain(failure);
-        Self {
-            phase: Phase::Failed,
-            message,
-            note: if *failure == Failure::Unchecked {
-                String::new()
-            } else {
-                format!("{title}. {hint}")
-            },
-            button: match failure {
-                Failure::NotSent | Failure::Stopped(_) => "Retry",
-                Failure::Expired => "Connect and retry",
-                Failure::Unconfirmed => "Send again",
-                Failure::Unchecked => "Check again",
-            },
-            reconnect: *failure == Failure::Expired,
-        }
+/// Says enough to show every part of a chat.
+fn test(
+    app: &AppHandle,
+    ask: Option<&Ask>,
+    failed: &mut bool,
+    sink: Sink,
+) -> Result<Done, Failure> {
+    let text = ask.map_or("", |ask| &ask.text);
+    let first = ask.is_some_and(|ask| ask.image.is_some());
+    if !first && !std::mem::replace(failed, true) {
+        return Err(Failure::NotSent);
     }
-}
-
-struct State {
-    session: Session,
-    draft: Draft,
-    accepts: bool,
-}
-
-/// A session shared by the window that shows it and the work that waits for its reply.
-pub struct Conversation(Mutex<State>);
-
-impl Conversation {
-    /// Starts out claimed, waiting for the reply to the capture that opened the session.
-    pub fn new(session: Session) -> Arc<Self> {
-        Arc::new(Self(Mutex::new(State {
-            session,
-            draft: Draft {
-                phase: Phase::Working,
-                ..Draft::default()
-            },
-            accepts: true,
-        })))
-    }
-
-    pub fn session(&self) -> Session {
-        self.0.lock().unwrap().session.clone()
-    }
-
-    /// None when the session takes no typed replies.
-    pub fn draft(&self) -> Option<Draft> {
-        let state = self.0.lock().unwrap();
-        (state.accepts && state.session.unanswered().is_none()).then(|| state.draft.clone())
-    }
-
-    /// Whether the run that should have answered the capture failed.
-    pub fn stopped(&self) -> bool {
-        let state = self.0.lock().unwrap();
-        state.draft.phase == Phase::Failed && state.session.unanswered().is_some()
-    }
-
-    /// Claims the conversation for one turn, so a second click cannot send twice.
-    fn begin(&self, message: Option<String>) -> Result<(), &'static str> {
-        let mut state = self.0.lock().unwrap();
-        if matches!(state.draft.phase, Phase::Sending | Phase::Working) {
-            return Err("Still working");
-        }
-        let unanswered = state.session.unanswered().is_some();
-        if !state.accepts
-            || (unanswered && message.is_some())
-            || message.as_ref().is_some_and(|m| m.trim().is_empty())
+    sink(Event::Delivered(Session::Test { failed: *failed }));
+    if first {
+        let message = |agent, text: &str, images| Message {
+            agent,
+            text: text.into(),
+            images,
+            run: None,
+        };
+        let history = vec![
+            message(false, "When do we land?\nLocal time", vec![Image::Gone]),
+            message(true, "|Event|Time|\n|---|---|\n|Land|17:30|", Vec::new()),
+        ];
+        sink(Event::History(history, true));
+        sink(Event::Activity("Reading plan.md".into()));
+        sink(Event::Delta("**90 min".into()));
+        sink(Event::Delta("utes**\n\n```txt\nexam".into()));
+        sink(Event::Delta("ple\n```".into()));
+        sink(Event::Activity("Running tests".into()));
+    } else if text.starts_with("Closing") {
+        while app
+            .webview_windows()
+            .keys()
+            .any(|label| label.starts_with("chat-"))
         {
-            return Err("Type a reply to send");
+            std::thread::sleep(Duration::from_millis(20));
         }
-        state.draft = Draft {
-            phase: if message.is_some() {
-                Phase::Sending
-            } else {
-                Phase::Working
-            },
-            message,
-            reconnect: state.draft.reconnect,
-            ..Draft::default()
-        };
-        Ok(())
-    }
-
-    /// Runs the turn that `new` or `begin` claimed. `changed` is called when the message is delivered.
-    pub fn run(&self, app: &AppHandle, changed: impl FnOnce()) -> Result<Update, Failure> {
-        let (mut session, draft) = {
-            let state = self.0.lock().unwrap();
-            (state.session.clone(), state.draft.clone())
-        };
-        let message = draft.message.as_deref();
-        let result = session.turn(app, message, draft.reconnect, |session| {
-            let mut state = self.0.lock().unwrap();
-            state.session = session.clone();
-            state.draft.phase = Phase::Working;
-            drop(state);
-            changed();
-        });
-        let mut state = self.0.lock().unwrap();
-        state.session = session;
-        state.draft = match &result {
-            Ok(update) => {
-                state.accepts = state.session.accepts(&update.status);
-                Draft::default()
-            }
-            Err(failure) => {
-                let message = draft.message.filter(|_| *failure != Failure::Unchecked);
-                Draft::failed(&state.session, failure, message)
-            }
-        };
-        result
-    }
-}
-
-/// Sends a typed reply, or without a message checks again for the one already on its way.
-#[tauri::command]
-pub async fn reply(
-    app: AppHandle,
-    window: WebviewWindow,
-    message: Option<String>,
-) -> Result<(), String> {
-    if window.label() == "notice" {
-        let conversation = notice::conversation(&app).ok_or("Invalid window")?;
-        conversation.begin(message)?;
-        worker(&app, move |app| notice::converse(&app, &conversation));
+        sink(Event::Text(format!("Echo: {text}")));
     } else {
-        let job = answer::get(&app, &window)?;
-        job.conversation.begin(message)?;
-        worker(&app, move |app| answer::converse(&app, &job));
+        sink(Event::Text(format!("Echo: {text}")));
     }
-    Ok(())
-}
-
-/// Switches the tool and picks one of its sessions. Ends in `checked`.
-pub fn check_card(window: &WebviewWindow) -> tauri::Result<()> {
-    window.eval(include_str!("check_card.js"))
-}
-
-/// Types into the reply box, sends twice and waits for the reply. Ends in `checked`.
-pub fn check(window: &WebviewWindow) -> tauri::Result<()> {
-    let height = f64::from(window.inner_size()?.height) / window.scale_factor()?;
-    window.eval(format!(
-        "({})({height})",
-        include_str!("check_reply.js").trim_end()
-    ))
-}
-
-#[tauri::command]
-pub async fn checked(app: AppHandle, window: WebviewWindow, error: Option<String>) {
-    if !crate::smoke_test() {
-        return;
-    }
-    if let Some(error) = error {
-        eprintln!("{}: {error}", window.label());
-        app.exit(12);
-    } else if window.label() == "capture" {
-        notice::converse(&app, &Conversation::new(Session::Test { failed: false }));
-        notice::show(&app, notice::Notice::plain("Second", "Queued reply"));
-    } else if window.label() == "notice" {
-        notice::resolve(app, window, false).await;
-    } else if settings::create(&app).is_err() {
-        app.exit(9);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn conversation() -> Arc<Conversation> {
-        Conversation::new(Session::T3 {
-            launch: Launch {
-                thread_id: "t".into(),
-                run_id: "r".into(),
-                link: None,
-            },
-            quick: false,
-        })
-    }
-
-    #[test]
-    fn one_reply_at_a_time_and_never_an_empty_one() {
-        let chat = conversation();
-        assert!(chat.begin(Some("Too early".into())).is_err());
-        chat.0.lock().unwrap().draft = Draft::default();
-        assert!(chat.begin(Some(" \n".into())).is_err());
-        assert!(chat.begin(Some("And by train?".into())).is_ok());
-        assert!(chat.begin(Some("And by train?".into())).is_err());
-        assert!(chat.begin(None).is_err());
-    }
-
-    #[test]
-    fn a_failed_reply_keeps_its_text_and_says_whether_it_may_have_arrived() {
-        let text = Some("And by train?".to_string());
-        let session = conversation().session();
-        let lost = Draft::failed(&session, &Failure::Unconfirmed, text.clone());
-        assert_eq!(lost.message, text);
-        assert_eq!(
-            lost.note,
-            "Couldn’t confirm delivery. Check the thread before sending again."
-        );
-        assert_ne!(lost.button, "Retry");
-        assert!(!lost.reconnect);
-        assert!(Draft::failed(&session, &Failure::Expired, text).reconnect);
-    }
-
-    #[test]
-    fn t3_requests_are_answered_in_t3() {
-        let session = conversation().session();
-        assert!(session.accepts("completed") && session.accepts("failed"));
-        assert!(!session.accepts("waiting"));
-    }
+    Ok(Done {
+        status: "completed".into(),
+        text: None,
+        image: None,
+    })
 }

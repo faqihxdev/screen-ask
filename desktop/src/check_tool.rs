@@ -42,14 +42,15 @@ fn ask(id: &str) -> Result<Reply> {
     let reply = std::fs::write(&image, png)
         .map_err(Into::into)
         .and_then(|()| {
-            agent_tools::run(&Request {
+            let request = Request {
                 tool: &tool,
                 folder: None,
                 session: None,
                 prompt: "What colour is this square? Answer in one word.",
                 image: Some(&image),
                 model: None,
-            })
+            };
+            agent_tools::run(&request, &mut |_| ())
         });
     let _ = std::fs::remove_dir_all(folder);
     reply

@@ -15,9 +15,11 @@
 .markdown a { color:white; text-underline-offset:3px; text-decoration:underline; cursor:pointer }
 .markdown a:hover { text-decoration-thickness:2px }
 .markdown code { font:13px/1.5 ui-monospace,Consolas,monospace; background:var(--fill); border-radius:5px; padding:1px 4px }
-.markdown pre { background:#0004; border:1px solid var(--line); border-radius:11px; overflow:hidden }
+.markdown pre { position:relative; background:#0004; border:1px solid var(--line); border-radius:11px; overflow:hidden }
 .markdown pre code { display:block; padding:10px; background:none; overflow-x:auto }
-.markdown pre button { margin:4px 4px 0 auto; display:flex; font-size:12px; color:#ffffffd1; min-height:26px; padding:0 8px; border-radius:8px }
+.markdown pre button { position:absolute; top:5px; right:5px; font:550 12px system-ui,sans-serif; min-height:26px; padding:0 9px; border-radius:8px; background:#3a3a3a; opacity:0 }
+.markdown pre:hover button,.markdown pre button:focus-visible { opacity:1 }
+.markdown pre button:not(:disabled):hover { background:#4d4d4d }
 .markdown table { display:block; width:fit-content; max-width:100%; overflow-x:auto; border:1px solid var(--line); border-radius:11px; border-spacing:0; font-size:13px }
 .markdown th,.markdown td { text-align:left; padding:6px 12px; min-width:74px; overflow-wrap:break-word }
 .markdown td { border-top:1px solid var(--line) }

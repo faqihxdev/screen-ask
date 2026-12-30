@@ -91,26 +91,36 @@ async function drag(page, x, y, u, v) {
   await page.mouse.up();
 }
 
-// One notification window, sized the way the native window would size it.
-async function notice(browser, content) {
-  const page = await browser.newPage({ viewport: { width: 412, height: 176 }, deviceScaleFactor: 2 });
-  await page.addInitScript((content) => {
-    window.calls = [];
+// A page of ui/ in a window of this size, with these answers in place of the app's.
+async function open(browser, name, width, height, answers) {
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
+  await page.addInitScript((answers) => {
     window.__TAURI__ = {
       window: { getCurrentWindow: () => ({ startDragging() {}, startResizeDragging() {} }) },
       core: { invoke: async (cmd, args) => {
-        window.calls.push({ cmd, args });
-        if (cmd === "content") return content;
-        if (cmd === "reveal") window.ready = true;
+        if (cmd === "resize") window.height = args.height;
+        if (cmd === "reveal" || cmd === "chat_ready") window.ready = true;
+        const answer = answers[cmd];
+        return Array.isArray(answer) ? new Uint8Array(answer).buffer : answer;
       } },
     };
-  }, content);
-  await page.goto(ui("notice.html"));
+  }, answers);
+  await page.goto(ui(name));
   await page.waitForFunction(() => window.ready);
-  const height = await page.evaluate(() => [...window.calls].reverse().find((c) => c.cmd === "resize")?.args.height);
-  if (height) await page.setViewportSize({ width: 412, height: Math.min(600, Math.max(80, height)) });
-  await page.waitForTimeout(120);
-  return [page, height || 176];
+  height = (await page.evaluate(() => window.height)) ?? height;
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(150);
+  return [page, height];
+}
+
+// The capture that the chat shows as sent.
+async function itinerary(browser) {
+  const page = await browser.newPage({ viewport: { width: 420, height: 130 }, deviceScaleFactor: 2 });
+  await page.setContent(`<body style="margin:0;background:#f4f5f8;color:#1d232b;font:600 46px system-ui;display:flex;align-items:center;justify-content:space-around">
+    <span>09:25</span><span style="color:#8a93a0">✈</span><span style="border:4px solid #111;border-radius:50%;padding:12px 16px">17:30</span>`);
+  const png = await page.screenshot();
+  await page.close();
+  return [...png];
 }
 
 async function states(browser) {
@@ -127,7 +137,7 @@ async function states(browser) {
     form { left:36px !important; top:154px !important } #picker { top:calc(100% + 8px) !important; bottom:auto !important; max-height:421px !important }
     h2 { position:fixed; margin:0; top:32px; font:600 18px/1.3 system-ui; color:white }` });
   await page.evaluate(() => {
-    for (const [x, text] of [[36, "Capture and destination"], [592, "Notifications"]]) {
+    for (const [x, text] of [[36, "Capture and destination"], [592, "Chat and notifications"]]) {
       const h = document.createElement("h2");
       h.textContent = text;
       h.style.left = x + "px";
@@ -138,21 +148,29 @@ async function states(browser) {
   await page.waitForTimeout(150);
   const layers = [[await page.screenshot(), 0, 0]];
   await page.close();
-  const cards = [
-    { title: "Started in Scratch", body: "How long do I have before my 7 pm dinner?", label: "Open", html: null },
-    { title: "T3 replied", body: "x\ny", label: "Open", html: "<p>You have <strong>90 minutes</strong> from landing to dinner. Allow time for immigration, baggage and travel from Haneda to the restaurant.</p>" },
-    { title: "Sent to Tokyo itinerary", body: "What time should I leave Haneda?", label: "Open", html: null },
+  const asked = (id, text, images = 0) => ({ id, rev: 0, body: { agent: false, text, html: "", images, activity: null, note: "", button: "" } });
+  const reply = (id, html, activity = null) => ({ id, rev: 0, body: { agent: true, text: activity ? null : "x", html, images: 0, activity, note: "", button: "" } });
+  const chat = {
+    title: "Tokyo itinerary", place: "T3 Code · Trips", open: "T3", converses: true, ready: true, cut: false, draft: "",
+    items: [
+      asked("a", "How long do I have before my 7 pm dinner?", 1),
+      reply("b", "<p>You have <strong>90 minutes</strong> from landing to dinner.</p><p>Allow time for immigration and baggage, then leave Haneda by</p>", "Searching the web"),
+    ],
+  };
+  const windows = [
+    ["chat.html", 412, 430, { chat_content: chat, chat_image: await itinerary(browser) }],
+    ["notice.html", 412, 176, { content: { title: "T3 replied", body: "You have 90 minutes from landing to dinner. Allow time for immigration and baggage, then leave Haneda by 18:15.", label: "Open chat", sticky: false, opens: true } }],
   ];
   let y = 76;
   const x = 580;
-  for (const card of cards) {
-    const [card_, height] = await notice(browser, { sticky: false, ...card });
+  for (const [name, width, tall, answers] of windows) {
+    const [page, height] = await open(browser, name, width, tall, answers);
     // The window's own margin is 12 px, so its panel lines up with the overlay's column.
-    await card_.addStyleTag({ content: `html { background:${wall} ${-x}px ${-(y - 12)}px / ${W}px ${H}px !important } .panel::before { backdrop-filter:var(--blur) }` });
-    await card_.waitForTimeout(150);
-    layers.push([await card_.screenshot(), x * 2, (y - 12) * 2]);
-    y += height - 24 + 36;
-    await card_.close();
+    await page.addStyleTag({ content: `html { background:${wall} ${-x}px ${-(y - 12)}px / ${W}px ${H}px !important } .panel::before { backdrop-filter:var(--blur) } .activity i { animation:none !important } textarea { caret-color:transparent }` });
+    await page.waitForTimeout(150);
+    layers.push([await page.screenshot(), x * 2, (y - 12) * 2]);
+    y += height - 24 + 14;
+    await page.close();
   }
   return compose(browser, W * 2, H * 2, layers);
 }

@@ -1,5 +1,5 @@
 //! Release-only fixture instrumentation. Never enabled in distributed builds.
-use crate::{answer, markdown};
+use crate::{chat, markdown};
 use capture_core::{Frame, Selection};
 use std::{collections::BTreeMap, sync::Mutex, time::Instant};
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -82,7 +82,7 @@ pub async fn measured(
             .unwrap()
             .values
             .extend(metrics);
-        mark(&app, "answerWindow");
+        mark(&app, "chatWindow");
         save(&app);
         app.exit(10);
         return Ok(());
@@ -138,8 +138,8 @@ pub async fn measured(
             .unwrap()
             .values
             .extend(results);
-        mark(&app, "answerWindow");
-        if answer::check(&app).is_err() {
+        mark(&app, "chatWindow");
+        if chat::check(&app).is_err() {
             app.exit(11)
         }
     });
@@ -147,7 +147,7 @@ pub async fn measured(
 }
 
 pub fn save(app: &AppHandle) {
-    stop(app, "answerWindow");
+    stop(app, "chatWindow");
     let path = std::env::current_exe().unwrap().with_extension("perf.json");
     let run = app.state::<Mutex<Run>>();
     std::fs::write(

@@ -4,7 +4,7 @@ A Windows tray and macOS menu bar app for asking your coding agent about anythin
 
 ScreenAsk is in beta. Expect rough edges, and [report them](https://github.com/faqihxdev/screenask/issues).
 
-Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to freeze the display under your pointer. Drag a box, then type or dictate a question. Press **Enter** to start or continue a conversation. Press **Ctrl + Enter** (**Command + Enter** on macOS) for a **Quick answer** on the same display.
+Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to freeze the display under your pointer. Drag a box, then type or dictate a question. Press **Enter** to start or continue a conversation, or **Ctrl + Enter** (**Command + Enter** on macOS) for a **Quick answer**. A chat window opens and shows the reply while it is written.
 
 [Checks](https://github.com/faqihxdev/screenask/actions/workflows/check.yml)
 
@@ -47,9 +47,9 @@ T3 Code uses the skills of the agent it runs.
 
 The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. When you start a capture, `xcap` reads one frame from the monitor under your pointer. The [capture overlay](ui/) displays that frame and sends the crop coordinates, pen strokes, prompt, and chosen tool and destination back to Rust.
 
-[capture-core](capture-core/src/lib.rs) validates the crop, draws the strokes, replaces redacted pixels with opaque black, and encodes a PNG. The toolbar, prompt, and dimming stay out of the image. [t3-client](t3-client/src/) uploads the PNG to T3 Code over the local loopback connection, starts or continues a thread, and checks the run for a reply. [agent-tools](agent-tools/src/) runs Claude Code, Codex, Antigravity or your own command with the PNG and reads its reply. The desktop app creates the capture and notification windows on demand.
+[capture-core](capture-core/src/lib.rs) validates the crop, draws the strokes, replaces redacted pixels with opaque black, and encodes a PNG. The toolbar, prompt, and dimming stay out of the image. [t3-client](t3-client/src/) uploads the PNG to T3 Code over the local loopback connection, starts or continues a thread, and checks the run for a reply. [agent-tools](agent-tools/src/) runs Claude Code, Codex, Antigravity or your own command with the PNG and reads its reply as it comes. It also reads the session's earlier messages from the tool's own files. The desktop app creates the capture, chat and notification windows on demand.
 
-![ScreenAsk architecture. The desktop app coordinates the shortcut, overlay, and notifications. It passes the frozen frame and selection to capture-core, then sends the resulting PNG and prompt through t3-client to local T3 Code.](docs/images/architecture.svg)
+![ScreenAsk architecture. The desktop app coordinates the shortcut, overlay, and chat windows. It passes the frozen frame and selection to capture-core, then sends the resulting PNG and prompt through t3-client to local T3 Code.](docs/images/architecture.svg)
 
 ## Highlights
 
@@ -59,24 +59,26 @@ The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. Wh
 | Last area | Start a fresh capture on the same display and press **R** to select the area you last submitted. Review the new image and redraw any redactions before sending. |
 | Pen and redaction | Circle a detail with **Pen** or drag a solid black rectangle with **Redact**. Marks stay anchored as you adjust the crop. The curved arrow undoes the latest visible mark. |
 | Voice or keyboard | The prompt takes focus after selection. With Dictate running, hold **Caps Lock** to speak and release it to paste the transcript. |
-| Quick answer | Read a Markdown answer in a floating window. Move it by the header, resize it by the edges or copy an individual code block. Reply in the box below it to ask more, or continue with **Open in T3**. |
+| Chat | Each session has its own window. The reply appears while it is written, with one line for what the agent is doing now. Type below it to go on, copy a message or a code block, or continue in the tool with **Open**. The window remembers its size and position. |
+| Whole conversation | Reply to an earlier session and the chat shows what was said in it, including what you typed in T3 Code, Claude Code, Codex or Antigravity, with your captures from the last 3 days. |
+| Quick answer | Ask a one-off question with its own model, outside your normal destination. |
 | Follow-ups | After your first successful send, **Resume** or **Ctrl + R** (**Command + R** on macOS) selects the last thread you used through ScreenAsk. Review the destination, then press **Enter** to send. |
 | Tools | With more than one tool on, the first button in the card picks who gets the capture. ScreenAsk remembers the last one. Command tools offer your folders, their recent sessions and Quick answers. See [docs/tools.md](docs/tools.md). |
 | Projects and threads | Click **Scratch** to see recent T3 threads. Search with partial words in any order. For example, `tok bri` finds “Tokyo itinerary” in “Brief”. Choose a project for a new thread, or use the chevron to browse its threads. Going back restores your search and position. |
-| Background replies | A notification confirms delivery. Another previews the formatted reply or tells you when T3 needs input. Type in its reply box to continue the same thread without leaving what you are doing. **Expand** keeps a long reply open for reading, **Copy** copies the complete Markdown, and **Open** continues in T3 Code. |
-| Delivery recovery | **Retry** keeps the image and prompt. If T3 doesn't confirm a follow-up, choose **Check thread** to see whether it arrived before sending it again. |
+| Background replies | Close the chat and keep working. A notification appears when the reply is there or when the agent needs you, and clicking it opens the chat again. |
+| Delivery recovery | **Retry** keeps the image and prompt. If T3 doesn't confirm a follow-up, choose **Open** to see whether it arrived before you choose **Send again**. |
 
 ### Quick answer
 
 Use the chevron beside **Quick answer** to search T3 models, starting with your favourites. ScreenAsk starts with **Claude Opus 5.5** at **High**. Choose another model if that provider is unavailable. Reasoning and speed controls follow the selected provider’s capabilities. ScreenAsk remembers these preferences separately for each model and provider.
 
-Quick answer always starts a fresh Scratch thread. It leaves your normal destination, T3 defaults and **Resume** history alone. ScreenAsk asks for a concise answer and automatically settles the thread after a successful reply. Opening it from the answer window keeps it active or reactivates it. Failed runs and requests for input stay active.
+Quick answer always starts a fresh Scratch thread. It leaves your normal destination, T3 defaults and **Resume** history alone. ScreenAsk asks for a concise answer and automatically settles the thread after a successful reply. Opening it from the chat keeps it active or reactivates it. Failed runs and requests for input stay active.
 
-The window stays open until you dismiss it. **Copy** copies the full Markdown reply. Choose **Last quick answer** in the tray or menu bar to bring back the latest answer during this session.
+Choose **Last chat** in the tray or menu bar to bring back the latest chat, Quick answers included, until you quit.
 
 ### Overlay states
 
-![ScreenAsk capture tools, Resume, Quick answer, the thread and project picker, and notifications for new threads, follow-ups, and replies.](docs/images/overlay-states.png)
+![ScreenAsk capture tools, Resume, Quick answer, the thread and project picker, a chat with a reply being written, and the notification for a reply.](docs/images/overlay-states.png)
 
 ## Build from source
 
@@ -127,19 +129,20 @@ Use **Refresh projects** to reload projects and threads immediately. The same me
 | Ctrl + R / Command + R | Select the last ScreenAsk thread while composing a question |
 | ↑ / ↓, then Enter | Choose a destination and return to the prompt |
 | → on a project | Browse its threads. Press Esc to return to all destinations. |
-| Shift + Enter | Insert a line break in the prompt or a reply |
+| Shift + Enter | Insert a line break in the prompt or the chat |
 | Ctrl + Enter / Command + Enter | Ask a one-off question in Scratch using the Quick answer model |
-| Enter | Send the question and selection |
-| Esc | Cancel a drag, close the picker, restore controls, leave a drawing tool or the reply box, or collapse an expanded reply. Press again as needed to cancel or dismiss. |
+| Enter | Send the question and selection, or the reply typed in a chat |
+| Esc | Cancel a drag, close the picker, restore controls or leave a drawing tool. Press again as needed to cancel. In a chat, close it. What you typed stays for next time. |
 
 ## Access and privacy
 
-- **Capture.** ScreenAsk keeps the frozen display in memory. Last area remembers the display and crop coordinates only until you quit. Each new capture starts with fresh pixels and no marks. When you send, the chosen tool and its provider receive the prompt and cropped PNG with redactions applied. For command tools, the PNG and the first line of the question also [stay on this computer](docs/tools.md#what-stays-on-this-computer) for a while. Only **Copy** writes a reply to the clipboard.
+- **Capture.** ScreenAsk keeps the frozen display in memory. Last area remembers the display and crop coordinates only until you quit. Each new capture starts with fresh pixels and no marks. When you send, the chosen tool and its provider receive the prompt and cropped PNG with redactions applied. The PNG also stays on this computer for 3 days, except for Quick answers in T3 Code. For command tools, so do your questions and the replies. See [what stays on this computer](docs/tools.md#what-stays-on-this-computer). Only **Copy** writes a reply to the clipboard.
 - **Destinations.** ScreenAsk refreshes project and thread metadata in the background. It saves only the last successful thread ID and last named project ID locally for the picker. Titles stay in memory.
 - **Connection.** ScreenAsk pairs through the T3 CLI and stores the credential with Windows DPAPI or the macOS login Keychain. It requests `orchestration:read`, `orchestration:operate`, `settings:write`, and `source-control:write`. Revoke access in T3 Code under **Sharing & access**.
-- **Quick answers.** Model preferences are stored locally. ScreenAsk keeps the latest answer in memory until you quit. Settled conversations remain in T3. Answer windows hide during capture. Markdown images do not load remote content. Web links open only when selected.
+- **Chats.** To show a session's earlier messages, ScreenAsk reads them from T3 Code or from the files the tool keeps in your home folder. It changes nothing there and sends them nowhere. The latest chat stays in memory until you quit. Chat windows hide during capture. Markdown images do not load remote content. Web links open only when selected.
+- **Quick answers.** Model preferences are stored locally. Settled conversations remain in T3.
 - **Updates.** Once a day, ScreenAsk asks GitHub for the latest version and downloads it when it is newer. It installs only when you choose **Restart**.
-- **Notifications.** Previews can show your prompt and the answer. A failed submission or reply stays in memory until you retry, dismiss it, or quit. Quitting stops reply checks and leaves launched threads running.
+- **Notifications.** Previews can show your prompt and the answer. A failed question stays in its chat until you retry it, close the chat and start another, or quit. Quitting stops reply checks and leaves launched threads running.
 
 ## Windows performance
 
@@ -157,7 +160,7 @@ The [check script](check.ps1) requires PowerShell 7 and Node.js on both platform
 | Command | What it verifies |
 | --- | --- |
 | `cargo test --locked --workspace --release` | Rust tests for cropping, markup, pairing, and T3 requests |
-| `target/release/screenask --check-ui` | Hidden capture, notification, Quick answer and Settings windows using generated pixels, without reading a display or contacting T3 |
+| `target/release/screenask --check-ui` | Hidden capture, notification, chat and Settings windows using generated pixels, without reading a display or contacting T3 |
 | `cargo run --release --example synthetic` | Project and thread discovery through an existing T3 connection |
 
 **Live test.** Adding `-- --live` to the last command creates a real Scratch thread and asks the configured provider to read four digits from a generated image.

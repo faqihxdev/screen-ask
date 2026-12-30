@@ -90,14 +90,14 @@ pub fn measure_delivery(png: &[u8]) -> f64 {
     let request = Submission {
         destination: Destination::New(None),
         message: "Dinner?".into(),
-        png: png.to_vec(),
+        png: png.to_vec().into(),
         request_id: uuid::Uuid::new_v4(),
     };
     let start = Instant::now();
     let launch = client.launch(&request).unwrap();
     let result = client.read(&launch).unwrap();
     let elapsed = start.elapsed().as_secs_f64() * 1000.;
-    assert_eq!(result.answer.as_deref(), Some("90 minutes"));
+    assert_eq!(result.text.as_deref(), Some("90 minutes"));
     service.join().unwrap();
     elapsed
 }

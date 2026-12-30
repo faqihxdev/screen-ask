@@ -1,28 +1,22 @@
-//! The capture card's tools, and chats with the ones that run as commands.
+//! The capture card's tools, and sessions with the ones that run as commands.
 use crate::{
-    State, answer, capture, delivery,
-    destinations::Destinations,
+    State, delivery,
+    destinations::{self, Destinations},
     markdown,
-    notice::{self, Action, Notice},
-    session::{Conversation, Failure, Session},
+    notice::{self, Notice},
+    record,
+    session::{Ask, Done, Event, Failure, Image, Message, Session, Sink},
     sessions::{self, Saved},
-    worker,
 };
 use agent_tools::{Reply, Request, Settings, Status, Tool};
-use anyhow::{Context, Result};
-use std::{
-    collections::HashMap,
-    fs,
-    path::{Path, PathBuf},
-    sync::{Arc, Mutex},
-    time::Duration,
-};
-use t3_client::{Destination, Model, QuickModel, Update};
+use anyhow::Context;
+use std::path::PathBuf;
+use t3_client::{Destination, Model, QuickModel};
 use tauri::{AppHandle, Manager};
 
 pub const T3: &str = "t3";
-/// Long enough for follow-ups that look at the capture again.
-const CAPTURE_LIFE: Duration = Duration::from_secs(3 * 24 * 60 * 60);
+/// The most messages a chat shows from before it.
+pub const HISTORY: usize = 200;
 
 /// What one capture can be sent to, read from the settings when it starts.
 pub struct Card {
@@ -120,39 +114,43 @@ impl Card {
     }
 
     /// Checks what the page picked against what it was offered.
-    pub fn chat(&self, app: &AppHandle, target: Target, message: &str) -> Result<Chat, String> {
+    pub fn command(
+        &self,
+        app: &AppHandle,
+        target: Target,
+        message: &str,
+    ) -> Result<Command, String> {
         let tool = self.tools.iter().find(|t| t.id == target.tool);
         let tool = tool.ok_or("Choose another tool.")?;
-        let mut chat = Chat {
+        let mut command = Command {
             tool: tool.clone(),
             folder: None,
             session: None,
             link: None,
             title: t3_client::title(message),
             quick: None,
-            capture: None,
         };
         if let Some(quick) = target.quick {
             if !models(tool).iter().any(|m| m.accepts(&quick)) {
                 return Err("Choose an available Quick answer model.".into());
             }
-            chat.quick = Some(quick.model);
-            return Ok(chat);
+            command.quick = Some(quick.model);
+            return Ok(command);
         }
         let folder = match self
             .places(app, tool)
             .resolve(target.project, target.thread)?
         {
             Destination::Reply(thread) => {
-                chat.session = Some(thread.id);
-                chat.title = thread.title;
+                command.session = Some(thread.id);
+                command.title = thread.title;
                 thread.project
             }
             Destination::New(project) => project,
             Destination::Quick(_) => None,
         };
-        chat.folder = folder.map(|p| p.id.into());
-        Ok(chat)
+        command.folder = folder.map(|p| p.id.into());
+        Ok(command)
     }
 }
 
@@ -184,56 +182,45 @@ fn label(model: &str) -> String {
     }
 }
 
-pub struct Capture {
-    pub message: String,
-    pub png: Vec<u8>,
-}
-
+/// A session of a tool that runs as a command.
 #[derive(Clone)]
-pub struct Chat {
+pub struct Command {
     pub tool: Tool,
     /// None is Scratch.
     folder: Option<PathBuf>,
     session: Option<String>,
     link: Option<String>,
-    title: String,
+    pub title: String,
     /// The Quick answer model. Empty is the tool's default.
     quick: Option<String>,
-    /// Kept until a run has answered it, so a failed one can be retried.
-    pub capture: Option<Arc<Capture>>,
 }
 
-impl Chat {
-    /// Runs the tool with the capture, or with a typed follow-up, and blocks until it stops.
-    pub fn turn(&mut self, app: &AppHandle, message: Option<&str>) -> Result<Update, Failure> {
-        // Two runs of one session would each miss what the other said.
-        static RUNNING: Mutex<Option<HashMap<String, Arc<Mutex<()>>>>> = Mutex::new(None);
-        let running = self.session.as_ref().map(|session| {
-            let mut all = RUNNING.lock().unwrap();
-            let key = format!("{} {session}", self.tool.id);
-            all.get_or_insert_default().entry(key).or_default().clone()
-        });
-        let _running = running.as_ref().map(|r| r.lock().unwrap());
-
+impl Command {
+    /// Runs the tool with the question and blocks until it stops.
+    pub fn turn(&mut self, app: &AppHandle, ask: &Ask, sink: Sink) -> Result<Done, Failure> {
         let stopped = |err: anyhow::Error| Failure::Stopped(format!("{err:#}"));
-        let capture = self.capture.clone().filter(|_| message.is_none());
-        let image = capture
-            .as_ref()
-            .map(|c| store(app, &c.png))
-            .transpose()
-            .map_err(stopped)?;
-        let prompt = match &capture {
-            Some(c) if self.quick.is_some() => t3_client::quick_prompt(&c.message),
-            Some(c) => c.message.clone(),
-            None => message.unwrap_or_default().to_owned(),
+        let image = ask.png().map(|png| record::store(app, png)).transpose();
+        let image = image.map_err(stopped)?;
+        sink(Event::Delivered(Session::Tool(Box::new(self.clone()))));
+        self.history(app, sink);
+        let prompt = if image.is_some() && self.quick.is_some() {
+            t3_client::quick_prompt(&ask.text)
+        } else {
+            ask.text.clone()
         };
-        let result = agent_tools::run(&Request {
+        let request = Request {
             tool: &self.tool,
             folder: self.folder.as_deref(),
             session: self.session.as_deref(),
             prompt: &prompt,
             image: image.as_deref(),
             model: self.quick.as_deref().filter(|model| !model.is_empty()),
+        };
+        let result = agent_tools::run(&request, &mut |event| {
+            sink(match event {
+                agent_tools::Event::Delta(text) => Event::Delta(text),
+                agent_tools::Event::Activity(step) => Event::Activity(step),
+            });
         })
         .map_err(stopped)
         .and_then(|reply| match reply.status {
@@ -243,20 +230,67 @@ impl Chat {
                 ..reply
             }),
         });
-        if let Some(folder) = image.as_deref().and_then(Path::parent)
-            && !result.as_ref().is_ok_and(|reply| reply.session.is_some())
-        {
-            let _ = fs::remove_dir_all(folder);
+        // Nothing can look at the capture again without a session.
+        let kept = result.as_ref().is_ok_and(|reply| reply.session.is_some());
+        if let Some(image) = image.as_ref().filter(|_| !kept) {
+            record::discard(image);
         }
-        let reply = result?;
-        Ok(self.answered(app, reply))
+        Ok(self.answered(app, ask, result?, image.filter(|_| kept)))
     }
 
-    fn answered(&mut self, app: &AppHandle, reply: Reply) -> Update {
-        self.capture = None;
+    fn history(&self, app: &AppHandle, sink: Sink) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        if let Some(history) = agent_tools::history(&self.tool, session) {
+            let messages = history.messages.into_iter().map(|message| Message {
+                agent: message.agent,
+                text: t3_client::asked(&message.text).to_owned(),
+                run: None,
+                images: message
+                    .images
+                    .into_iter()
+                    .map(|path| Image::found(app, path))
+                    .collect(),
+            });
+            return sink(Event::History(messages.collect(), history.cut));
+        }
+        let turns = record::turns(app, &record::key(&self.tool.id, session));
+        if turns.is_empty() {
+            return;
+        }
+        let first = turns.len().saturating_sub(HISTORY / 2);
+        let messages = turns.into_iter().skip(first).flat_map(|turn| {
+            let images = turn.image.map(|path| Image::found(app, Some(path)));
+            let ask = Message {
+                agent: false,
+                text: turn.ask,
+                images: images.into_iter().collect(),
+                run: None,
+            };
+            let reply = turn.reply.map(|text| Message {
+                agent: true,
+                text,
+                images: Vec::new(),
+                run: None,
+            });
+            [Some(ask), reply].into_iter().flatten()
+        });
+        sink(Event::History(messages.collect(), first > 0));
+    }
+
+    fn answered(
+        &mut self,
+        app: &AppHandle,
+        ask: &Ask,
+        reply: Reply,
+        image: Option<PathBuf>,
+    ) -> Done {
+        let text = reply.transcript.or(reply.text);
         self.link = reply.link.or(self.link.take());
         if let Some(session) = reply.session {
-            let before = self.session.replace(session.clone());
+            let before = self.key();
+            let old = self.session.replace(session.clone());
             if self.quick.is_none() && self.tool.resume.is_some() {
                 let saved = Saved {
                     tool: self.tool.id.clone(),
@@ -265,28 +299,45 @@ impl Chat {
                     folder: self.folder.clone(),
                     updated: sessions::now(),
                 };
-                sessions::remember(app, saved, before.as_deref());
+                let turn = record::Turn {
+                    ask: ask.text.clone(),
+                    image: image.clone(),
+                    reply: text.clone(),
+                    run: None,
+                };
+                record::add(app, before.as_deref(), &saved.key(), &turn);
+                sessions::remember(app, saved, old.as_deref());
             }
         }
         let waiting = reply.status == Status::Waiting;
-        Update {
+        Done {
             status: if waiting { "waiting" } else { "completed" }.into(),
-            answer: reply.text,
+            text,
+            image,
         }
     }
 
-    pub fn title(&self, status: &str) -> String {
+    pub fn key(&self) -> Option<String> {
+        let session = self.session.as_ref()?;
+        Some(record::key(&self.tool.id, session))
+    }
+
+    pub fn place(&self) -> String {
+        let folder = self.folder.as_deref().map(destinations::name);
+        let place = match &self.quick {
+            Some(model) => label(model),
+            None => folder.unwrap_or("Scratch".into()),
+        };
+        format!("{} · {place}", self.tool.name)
+    }
+
+    pub fn status(&self, status: &str) -> String {
         let name = &self.tool.name;
         match status {
             "completed" => format!("{name} replied"),
             "waiting" => format!("{name} needs your input"),
             _ => format!("{name} couldn’t finish the task"),
         }
-    }
-
-    /// Whether a typed reply can continue the session.
-    pub fn accepts(&self) -> bool {
-        self.session.is_some() && self.tool.resume.is_some()
     }
 
     fn command_opens(&self, session: Option<&str>) -> bool {
@@ -299,8 +350,10 @@ impl Chat {
         self.link.as_deref().and_then(markdown::web_url)
     }
 
-    pub fn opens(&self) -> bool {
-        self.command_opens(self.session.as_deref()) || self.web_link().is_some()
+    /// A session belongs to its run until that ends, so only a command without one can open then.
+    pub fn opens(&self, busy: bool) -> bool {
+        let session = self.session.as_deref().filter(|_| !busy);
+        self.command_opens(session) || self.web_link().is_some()
     }
 
     pub fn open(&self, app: &AppHandle) {
@@ -324,105 +377,45 @@ impl Chat {
     }
 }
 
-pub fn send(app: &AppHandle, chat: Chat, monitor: Option<tauri::Monitor>) {
-    worker(app, move |app| {
-        if let Some(model) = &chat.quick
-            && let Some(monitor) = monitor.or_else(|| capture::active_monitor(&app).ok())
-        {
-            let model = format!("{} · {}", chat.tool.name, label(model));
-            return answer::follow(&app, Session::Tool(Box::new(chat)), &monitor, model);
-        }
-        let title = match (&chat.session, &chat.folder) {
-            (Some(_), _) => format!("Sent to {}", chat.title),
-            (None, Some(folder)) => format!("Started in {}", crate::destinations::name(folder)),
-            (None, None) => "Started in Scratch".into(),
-        };
-        let message = chat.capture.as_ref().map(|c| c.message.clone());
-        // The session is busy until it replies, so only a command without one can open now.
-        let (label, action) = if chat.command_opens(None) {
-            (
-                "Open",
-                Action::Continue(Session::Tool(Box::new(chat.clone()))),
-            )
-        } else {
-            ("", Action::None)
-        };
-        notice::show(
-            &app,
-            Notice::new(title, message.unwrap_or_default(), label, action),
-        );
-        notice::converse(&app, &Conversation::new(Session::Tool(Box::new(chat))));
-    });
-}
-
-fn captures(app: &AppHandle) -> Result<PathBuf> {
-    Ok(app.path().app_local_data_dir()?.join("captures"))
-}
-
-/// Tools can get access to the whole folder an image is in, so each one is alone in its own.
-fn store(app: &AppHandle, png: &[u8]) -> Result<PathBuf> {
-    let folder = captures(app)?.join(uuid::Uuid::new_v4().to_string());
-    let image = folder.join("capture.png");
-    fs::create_dir_all(&folder)
-        .and_then(|()| fs::write(&image, png))
-        .context("Couldn’t save the capture.")?;
-    Ok(image)
-}
-
-pub fn prune(app: &AppHandle) {
-    let entries = captures(app).ok().and_then(|dir| fs::read_dir(dir).ok());
-    for entry in entries.into_iter().flatten().flatten() {
-        let age = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|time| time.elapsed().ok());
-        if age.is_some_and(|age| age > CAPTURE_LIFE) {
-            let _ = fs::remove_dir_all(entry.path());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn chat(tool: serde_json::Value) -> Chat {
+    fn command(tool: serde_json::Value) -> Command {
         let settings: Settings =
             serde_json::from_value(serde_json::json!({"tools": {"x": tool}})).unwrap();
-        Chat {
+        Command {
             tool: settings.tool("x").unwrap(),
             folder: None,
             session: None,
             link: None,
             title: String::new(),
             quick: None,
-            capture: None,
         }
     }
 
     #[test]
-    fn open_and_reply_need_a_session_and_a_command_for_it() {
-        let mut full = chat(serde_json::json!({
+    fn opening_needs_an_idle_session_and_a_command_for_it() {
+        let mut full = command(serde_json::json!({
             "new": ["x"], "resume": ["x", "{session}"], "open": ["x", "{session}"]
         }));
-        assert!(!full.opens() && !full.accepts());
+        assert!(!full.opens(false));
         full.session = Some("s".into());
-        assert!(full.opens() && full.accepts());
+        assert!(full.opens(false) && !full.opens(true));
 
-        let mut plain = chat(serde_json::json!({"new": ["x"]}));
+        let mut plain = command(serde_json::json!({"new": ["x"]}));
         plain.session = Some("s".into());
-        assert!(!plain.opens() && !plain.accepts());
+        assert!(!plain.opens(false));
         plain.link = Some("file:///C:/Windows/notepad.exe".into());
-        assert!(!plain.opens());
+        assert!(!plain.opens(false));
         plain.link = Some("https://example.com".into());
-        assert!(plain.opens());
-        assert!(chat(serde_json::json!({"new": ["x"], "open": ["x", "{folder}"]})).opens());
+        assert!(plain.opens(false));
+        assert!(command(serde_json::json!({"new": ["x"], "open": ["x", "{folder}"]})).opens(true));
     }
 
     #[test]
     fn quick_answers_offer_the_default_model_when_none_are_listed() {
-        let mut tool = chat(serde_json::json!({"new": ["x"]})).tool;
+        let mut tool = command(serde_json::json!({"new": ["x"]})).tool;
         let list = |tool: &Tool| {
             models(tool)
                 .into_iter()

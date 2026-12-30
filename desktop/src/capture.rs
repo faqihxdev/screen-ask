@@ -1,13 +1,15 @@
 use crate::{
-    State, delivery, notice, sessions, settings,
-    tools::{self, Card, Chat, Choice, Target},
+    State, chat, delivery, notice, record,
+    session::{Ask, Session},
+    sessions, settings,
+    tools::{self, Card, Choice, Target},
     worker,
 };
 use agent_tools::Settings;
 use anyhow::{Context, Result};
 use capture_core::{Frame, Selection};
-use std::sync::{Arc, atomic::Ordering};
-use t3_client::{Client, Destination, Model, Submission};
+use std::sync::atomic::Ordering;
+use t3_client::{Client, Destination, Model};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 #[derive(PartialEq)]
@@ -43,7 +45,7 @@ pub struct Metadata {
 }
 
 pub fn start(app: &AppHandle) {
-    if app.state::<State>().active.swap(true, Ordering::AcqRel) {
+    if app.state::<State>().active.swap(true, Ordering::SeqCst) {
         if let Some(window) = app.get_webview_window("capture") {
             let _ = window.set_focus();
         }
@@ -62,7 +64,7 @@ pub fn start(app: &AppHandle) {
             }
             return;
         };
-        tools::prune(&app);
+        record::prune(&app);
         if popups(&app, false) {
             std::thread::sleep(std::time::Duration::from_millis(70));
         }
@@ -89,7 +91,8 @@ pub fn start(app: &AppHandle) {
 fn popups(app: &AppHandle, show: bool) -> bool {
     let mut found = false;
     for (label, window) in app.webview_windows() {
-        if label == "notice" || label.starts_with("answer-") {
+        let away = window.is_minimized().unwrap_or(false);
+        if label == "notice" || (label.starts_with("chat-") && !away) {
             found = true;
             let _ = if show {
                 notice::present(&window)
@@ -103,8 +106,9 @@ fn popups(app: &AppHandle, show: bool) -> bool {
 fn finish(app: &AppHandle) {
     let state = app.state::<State>();
     state.frame.lock().unwrap().take();
-    state.active.store(false, Ordering::Release);
+    state.active.store(false, Ordering::SeqCst);
     popups(app, true);
+    chat::resume(app);
     notice::resume(app);
 }
 
@@ -353,15 +357,11 @@ pub async fn reveal(
                     .eval(include_str!("../../perf/interact.js"))
                     .map_err(|e| e.to_string());
             }
-            crate::session::check_card(&window).map_err(|e| e.to_string())?;
-        } else if notice::conversation(&app).is_some() {
-            if !notice::check_resize(&window).await {
-                app.exit(5);
-                return Ok(());
-            }
-            crate::session::check(&window).map_err(|e| e.to_string())?;
-        } else if crate::answer::check(&app).is_err() {
-            app.exit(6);
+            window
+                .eval(include_str!("check_card.js"))
+                .map_err(|e| e.to_string())?;
+        } else {
+            notice::check(&app, window).await;
         }
         return Ok(());
     }
@@ -418,10 +418,6 @@ pub async fn submit(
     message: String,
     target: Target,
 ) -> Result<(), String> {
-    enum Job {
-        T3(Destination),
-        Tool(Chat),
-    }
     if window.label() != "capture" || message.trim().is_empty() {
         return Err("Type a question to send.".into());
     }
@@ -429,18 +425,19 @@ pub async fn submit(
     let mut slot = state.frame.lock().unwrap();
     let frozen = slot.as_ref().ok_or("Capture closed.")?;
     let tool = target.tool.clone();
-    let job = if tool != tools::T3 {
-        Job::Tool(frozen.card.chat(&app, target, &message)?)
+    let task = |to| Session::T3(Box::new(delivery::Task::new(to, &message)));
+    let session = if tool != tools::T3 {
+        Session::Tool(Box::new(frozen.card.command(&app, target, &message)?))
     } else if !frozen.card.t3 {
         return Err("Choose another tool.".into());
     } else if let Some(selection) = target.quick {
         if !frozen.models.iter().any(|m| m.accepts(&selection)) {
             return Err("Choose an available Quick answer model.".into());
         }
-        Job::T3(Destination::Quick(selection))
+        task(Destination::Quick(selection))
     } else {
         let places = state.destinations.lock().unwrap();
-        Job::T3(places.resolve(target.project, target.thread)?)
+        task(places.resolve(target.project, target.thread)?)
     };
     let frame = slot.take().ok_or("Capture closed.")?;
     drop(slot);
@@ -451,23 +448,7 @@ pub async fn submit(
     });
     let _ = window.destroy();
     worker(&app, move |app| match frame.image.encode(selection) {
-        Ok(png) => match job {
-            Job::T3(destination) => delivery::send(
-                &app,
-                Submission {
-                    destination,
-                    message,
-                    request_id: uuid::Uuid::new_v4(),
-                    png,
-                },
-                false,
-                frame.monitor,
-            ),
-            Job::Tool(mut chat) => {
-                chat.capture = Some(Arc::new(tools::Capture { message, png }));
-                tools::send(&app, chat, Some(frame.monitor));
-            }
-        },
+        Ok(png) => chat::send(&app, session, Ask::new(message, Some(png)), &frame.monitor),
         Err(_) => notice::show(
             &app,
             notice::Notice::plain("Couldn’t prepare this image", "Select the area again."),
