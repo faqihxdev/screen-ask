@@ -113,7 +113,7 @@ pub fn converse(app: &AppHandle, conversation: &Arc<Conversation>) {
     let notice = match &result {
         Ok(update) => {
             let title = session.title(&update.status);
-            match &update.answer {
+            match &update.text {
                 Some(body) => Notice::reply(conversation, &title, body),
                 None => Notice::follow_up(conversation, &title, session.silent()),
             }

@@ -62,8 +62,7 @@ impl Session {
         delivered: impl FnOnce(&Self),
     ) -> Result<Update, Failure> {
         match self {
-            Self::T3 { launch, quick } => {
-                let quick = *quick;
+            Self::T3 { launch, .. } => {
                 let mut client = match delivery::connect(app, reconnect) {
                     Ok(client) => client,
                     Err(_) if message.is_none() => return Err(Failure::Unchecked),
@@ -85,7 +84,7 @@ impl Session {
                 let launch = launch.clone();
                 delivered(self);
                 client
-                    .wait_for_reply(&launch, quick)
+                    .wait_for_reply(&launch, &mut |_| ())
                     .map_err(|_| Failure::Unchecked)
             }
             Self::Tool(_) => {
@@ -102,7 +101,7 @@ impl Session {
                 delivered(self);
                 Ok(Update {
                     status: "completed".into(),
-                    answer: Some(match message {
+                    text: Some(match message {
                         Some(message) => format!("Echo: {message}"),
                         None => "**90 minutes**\n\n```txt\nexample\n```".into(),
                     }),

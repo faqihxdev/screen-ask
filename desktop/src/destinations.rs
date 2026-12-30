@@ -257,7 +257,7 @@ mod tests {
             destination: data.resolve(Some("p".into()), None).unwrap(),
             message: "Private title".into(),
             request_id: uuid::Uuid::new_v4(),
-            png: vec![9],
+            png: vec![9].into(),
         };
         let mut launch = Launch {
             thread_id: "first".into(),

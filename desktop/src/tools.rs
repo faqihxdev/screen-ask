@@ -272,7 +272,7 @@ impl Chat {
         let waiting = reply.status == Status::Waiting;
         Update {
             status: if waiting { "waiting" } else { "completed" }.into(),
-            answer: reply.text,
+            text: reply.text,
         }
     }
 

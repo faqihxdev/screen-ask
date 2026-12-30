@@ -458,7 +458,7 @@ pub async fn submit(
                     destination,
                     message,
                     request_id: uuid::Uuid::new_v4(),
-                    png,
+                    png: png.into(),
                 },
                 false,
                 frame.monitor,

@@ -32,7 +32,7 @@ fn reads_every_part_of_the_completed_reply_only() {
             link: None,
         })
         .unwrap();
-    assert_eq!(result.answer.as_deref(), Some("Long reply"));
+    assert_eq!(result.text.as_deref(), Some("Long reply"));
     service.join().unwrap();
 }
 
@@ -76,7 +76,7 @@ fn uploads_then_replies_once_even_if_confirmation_is_missing() {
                 link: None,
             }),
             message: "Question".into(),
-            png: b"test pixels".to_vec(),
+            png: b"test pixels".to_vec().into(),
             request_id: uuid::Uuid::new_v4(),
         });
         if confirmed {
@@ -124,8 +124,8 @@ fn typed_reply_continues_the_same_thread_once_and_waits_for_its_own_run() {
     });
     let next = client.send(&launch, "And by train?").unwrap();
     assert_eq!(next.link.as_deref(), Some("link"));
-    let update = client.wait_for_reply(&next, false).unwrap();
-    assert_eq!(update.answer.as_deref(), Some("40 minutes"));
+    let update = client.wait_for_reply(&next, &mut |_| ()).unwrap();
+    assert_eq!(update.text.as_deref(), Some("40 minutes"));
     service.join().unwrap();
 
     for response in [
@@ -211,7 +211,7 @@ fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
         .launch(&Submission {
             destination: Destination::Quick(selection),
             message: "What time?".into(),
-            png: b"test pixels".to_vec(),
+            png: b"test pixels".to_vec().into(),
             request_id: uuid::Uuid::new_v4(),
         })
         .unwrap();
@@ -251,120 +251,141 @@ fn completion_latency() {
                 run_id: "r".into(),
                 link: None,
             },
-            true,
+            &mut |_| (),
         )
         .unwrap();
     let end = Instant::now();
-    assert_eq!(result.answer.as_deref(), Some("Done"));
+    assert_eq!(result.text.as_deref(), Some("Done"));
     println!(
         "detection_ms {}",
         end.duration_since(service.join().unwrap()).as_secs_f64() * 1000.
     );
 }
 
+fn launch() -> crate::Launch {
+    crate::Launch {
+        thread_id: "t".into(),
+        run_id: "r".into(),
+        link: None,
+    }
+}
+
 #[test]
-fn waits_for_exact_run_and_handles_timeouts_input_and_older_servers() {
-    for supported in [true, false] {
+fn reports_progress_until_the_exact_run_stops() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = local_client(&server);
+    let service = thread::spawn(move || {
+        let wait = exchange(
+            &server,
+            "/mcp",
+            json!({"threadId":"t","runId":"r","status":"running","timedOut":true}),
+        );
+        assert_eq!(wait["name"], "t3_thread_wait");
+        assert_eq!(
+            wait["arguments"],
+            json!({"threadId":"t","runId":"r","timeoutMs":1000})
+        );
+        let first =
+            json!({"type":"assistant_message","runId":"r","position":4,"text":"I will check."});
+        exchange(
+            &server,
+            "/mcp",
+            json!({"recentRuns":[{"runId":"r","status":"running"}],
+            "items":[{"type":"assistant_message","runId":"old","position":1,"text":"Old"}, first]}),
+        );
+        let activity = exchange(
+            &server,
+            "/mcp",
+            json!({"items":[{"type":"command_execution","runId":"r","status":"running","commandInput":"cargo test"}]}),
+        );
+        assert_eq!(activity["arguments"]["view"], "activity");
+        exchange(
+            &server,
+            "/mcp",
+            json!({"threadId":"t","runId":"r","status":"waiting","timedOut":false}),
+        );
+        exchange(
+            &server,
+            "/mcp",
+            json!({"recentRuns":[{"runId":"r","status":"waiting"}],
+            "items":[first, {"type":"assistant_message","runId":"r","position":6,"text":"Choose a date"}]}),
+        );
+    });
+    let mut progress = Vec::new();
+    let update = client
+        .wait_for_reply(&launch(), &mut |step| progress.push(step))
+        .unwrap();
+    service.join().unwrap();
+    assert_eq!(progress.len(), 1);
+    assert_eq!(progress[0].text, "I will check.");
+    let Some(crate::Step::Tool(name, input)) = &progress[0].step else {
+        panic!("no step");
+    };
+    assert_eq!(
+        (name.as_str(), &input["command"]),
+        ("Bash", &json!("cargo test"))
+    );
+    assert_eq!(update.status, "waiting");
+    assert_eq!(
+        update.text.as_deref(),
+        Some("I will check.\n\nChoose a date")
+    );
+}
+
+#[test]
+fn polls_when_waiting_fails_or_wakes_early() {
+    for wait in [
+        json!({"error":{"code":-32601,"message":"Unknown method"}}),
+        json!({"result":{"isError":true,"content":[{"type":"text","text":"Unknown tool"}]}}),
+        json!({"result":{"structuredContent":{}}}),
+        json!({"result":{"structuredContent":{
+            "threadId":"t","runId":"r","status":"running","timedOut":false
+        }}}),
+    ] {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut client = local_client(&server);
         let service = thread::spawn(move || {
-            let pending = json!({"threadId":"t","runId":"r","status":"running","timedOut":true});
-            let first = exchange(&server, "/mcp", if supported { pending } else { json!({}) });
-            assert_eq!(first["name"], "t3_thread_wait");
-            assert_eq!(
-                first["arguments"],
-                json!({"threadId":"t","runId":"r","timeoutMs":1000})
-            );
-            if supported {
-                let second = exchange(
-                    &server,
-                    "/mcp",
-                    json!({"threadId":"t","runId":"r","status":"waiting","timedOut":false}),
-                );
-                assert_eq!(second["name"], "t3_thread_wait");
-            }
-            let read = exchange(
-                &server,
-                "/mcp",
-                json!({"recentRuns":[{"runId":"r","status":"waiting"}],
-            "items":[{"type":"assistant_message","text":"Choose a date","runId":"r","position":4}]}),
-            );
+            let call = super::fixture::exchange_raw(&server, "/mcp", wait);
+            assert_eq!(call["name"], "t3_thread_wait");
+            let run =
+                |status: &str| json!({"recentRuns":[{"runId":"r","status":status}],"items":[]});
+            let read = exchange(&server, "/mcp", run("running"));
             assert_eq!(read["name"], "t3_thread_read");
-            assert_eq!(read["arguments"]["threadId"], "t");
+            exchange(&server, "/mcp", json!({"items":[]}));
+            let start = std::time::Instant::now();
+            let read = exchange(&server, "/mcp", run("completed"));
+            assert_eq!(read["name"], "t3_thread_read");
+            assert!(start.elapsed() >= Duration::from_millis(900));
         });
-        let update = client
-            .wait_for_reply(
-                &crate::Launch {
-                    thread_id: "t".into(),
-                    run_id: "r".into(),
-                    link: None,
-                },
-                true,
-            )
-            .unwrap();
-        assert_eq!(update.status, "waiting");
-        assert_eq!(update.answer.as_deref(), Some("Choose a date"));
+        let update = client.wait_for_reply(&launch(), &mut |_| ()).unwrap();
+        assert_eq!(update.status, "completed");
         service.join().unwrap();
     }
 }
 
 #[test]
-fn unavailable_wait_tool_falls_back_on_rpc_and_tool_errors() {
-    for error in [
-        json!({"error":{"code":-32601,"message":"Unknown method"}}),
-        json!({"result":{"isError":true,"content":[{"type":"text","text":"Unknown tool"}]}}),
-    ] {
-        check_poll_fallback(error, true);
-    }
-}
-
-#[test]
-fn ordinary_reply_backs_off_when_wait_wakes_early() {
-    check_poll_fallback(
-        json!({"result":{"structuredContent":{
-            "threadId":"t","runId":"r","status":"running","timedOut":false
-        }}}),
-        false,
-    );
-}
-
-fn check_poll_fallback(wait_response: Value, quick: bool) {
+fn history_pages_back_and_leaves_out_the_new_run() {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut client = local_client(&server);
     let service = thread::spawn(move || {
-        let wait = super::fixture::exchange_raw(&server, "/mcp", wait_response);
-        let timeout = if quick { 1000 } else { 2000 };
-        assert_eq!(wait["name"], "t3_thread_wait");
-        assert_eq!(wait["arguments"]["timeoutMs"], timeout);
-        if !quick {
-            let pending = exchange(
-                &server,
-                "/mcp",
-                json!({
-                    "recentRuns":[{"runId":"r","status":"running"}],"items":[]
-                }),
-            );
-            assert_eq!(pending["name"], "t3_thread_read");
-        }
-        let start = std::time::Instant::now();
-        let read = exchange(
+        exchange(
             &server,
             "/mcp",
-            json!({
-                "recentRuns":[{"runId":"r","status":"completed"}],"items":[]
-            }),
+            json!({"earlierPosition":5,"items":[
+                {"type":"assistant_message","runId":"a","position":5,"text":"Noon"},
+                {"type":"user_message","runId":"r","position":7,"text":"New"}]}),
         );
-        assert_eq!(read["name"], "t3_thread_read");
-        assert!(start.elapsed() >= Duration::from_millis(timeout - 100));
+        let earlier = exchange(
+            &server,
+            "/mcp",
+            json!({"items":[
+                {"type":"user_message","runId":"a","position":2,"text":crate::quick_prompt("When?")}]}),
+        );
+        assert_eq!(earlier["arguments"]["beforePosition"], 5);
     });
-    let launch = crate::Launch {
-        thread_id: "t".into(),
-        run_id: "r".into(),
-        link: None,
-    };
-    assert_eq!(
-        client.wait_for_reply(&launch, quick).unwrap().status,
-        "completed"
-    );
+    let (messages, cut) = client.history(&launch(), 200).unwrap();
     service.join().unwrap();
+    let texts: Vec<_> = messages.iter().map(|m| (m.agent, &*m.text)).collect();
+    assert_eq!(texts, [(false, "When?"), (true, "Noon")]);
+    assert!(!cut);
 }

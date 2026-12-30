@@ -75,7 +75,7 @@ impl Answer {
         let mut success = false;
         let (title, body, html) = match &update {
             Ok(u) => {
-                let body = u.answer.as_deref().filter(|s| !s.trim().is_empty());
+                let body = u.text.as_deref().filter(|s| !s.trim().is_empty());
                 let completed = u.status == "completed";
                 success = completed && body.is_some();
                 let title = if completed {
@@ -397,7 +397,7 @@ mod tests {
             assert_eq!(
                 job.finish(Ok(Update {
                     status: status.into(),
-                    answer: Some(text.into())
+                    text: Some(text.into())
                 })),
                 success
             );
