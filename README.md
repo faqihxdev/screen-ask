@@ -11,6 +11,27 @@ Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to
   <img src="docs/images/screenask-demo.svg" alt="ScreenAsk demo. A traveller selects a flight itinerary, circles the 17:30 arrival, and asks how long they have before a 7 pm dinner. T3 replies that they have 90 minutes.">
 </picture>
 
+## Use it with your agent
+
+Paste this into Claude Code, Codex, Antigravity, Cursor or T3 Code:
+
+```text
+Set up ScreenAsk for me by following https://github.com/faqihxdev/screenask/blob/main/skills/screenask/SKILL.md
+```
+
+Your agent installs ScreenAsk, finds the agents on your computer, asks which folders they can use, and checks that each one replies. To set it up by hand, follow [docs/tools.md](docs/tools.md).
+
+To keep the [skill](skills/screenask/SKILL.md) for later changes, such as adding a tool, run the line for your agent. It needs Node.js 22.20 or later.
+
+| Agent | Command |
+| --- | --- |
+| Claude Code | `npx skills add faqihxdev/screenask -g -a claude-code` |
+| Codex | `npx skills add faqihxdev/screenask -g -a codex` |
+| Antigravity | `npx skills add faqihxdev/screenask -g -a antigravity-cli` |
+| Cursor | `npx skills add faqihxdev/screenask -g -a cursor` |
+
+T3 Code uses the skills of the agent it runs.
+
 ## Architecture
 
 The [desktop app](desktop/src/) runs in the background with Rust and Tauri 2. When you start a capture, `xcap` reads one frame from the monitor under your pointer. The [capture overlay](ui/) displays that frame and sends the crop coordinates, pen strokes, prompt, and chosen destination back to Rust.
