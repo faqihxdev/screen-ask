@@ -1,6 +1,8 @@
 # ScreenAsk
 
-A Windows tray and macOS menu bar app for asking T3 Code about anything on your screen.
+A Windows tray and macOS menu bar app for asking your coding agent about anything on your screen. It works with T3 Code, Claude Code, Codex, Antigravity and any command you give it.
+
+ScreenAsk is in beta. Expect rough edges, and [report them](https://github.com/faqihxdev/screenask/issues).
 
 Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to freeze the display under your pointer. Drag a box, then type or dictate a question. Press **Enter** to start or continue a conversation. Press **Ctrl + Enter** (**Command + Enter** on macOS) for a **Quick answer** on the same display.
 

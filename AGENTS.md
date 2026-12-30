@@ -1,6 +1,6 @@
 # ScreenAsk
 
-A Windows tray and macOS menu bar app that asks T3 Code about part of the screen. The owner's own app, in daily use.
+A Windows tray and macOS menu bar app that asks a coding agent about part of the screen: T3 Code, Claude Code, Codex, Antigravity or a custom command. The owner's own app, in daily use.
 
 ## Run
 
