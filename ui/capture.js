@@ -507,6 +507,7 @@ async function initialize() {
   canvas.width = width;
   canvas.height = height;
   await drawScreen(canvas);
+  await styled;
   // WebView2 rounds the viewport outward at fractional display scaling.
   const nativeWidth = width / devicePixelRatio, nativeHeight = height / devicePixelRatio;
   const native = Math.abs(nativeWidth-innerWidth) <= 1 && Math.abs(nativeHeight-innerHeight) <= 1;
@@ -526,6 +527,7 @@ async function initialize() {
   if (refresh) routes.refresh(tools.find(t => t.id === "t3"));
 }
 initialize().catch(async () => {
+  await styled;
   ready = false;
   $("#area").setAttribute("aria-pressed", "false");
   document.querySelectorAll("nav button:not(#close)").forEach(b => b.disabled = true);

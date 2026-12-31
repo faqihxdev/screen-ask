@@ -20,6 +20,7 @@ window.refreshChat = async () => {
   if (drawing) return;
   drawing = true;
   try {
+    await styled;
     while (stale) {
       stale = false;
       const known = Object.fromEntries([...rows].map(([id,row]) => [id,row.rev]));

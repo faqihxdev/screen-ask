@@ -80,7 +80,7 @@ async function render(view) {
 }
 
 // Commands run one at a time and only the last reply is drawn, so a switch never flips back.
-let queue = Promise.resolve(), latest = 0;
+let queue = styled, latest = 0;
 function run(command,args) {
   const turn = ++latest;
   queue = queue.then(() => invoke(command,args)).then(view => {
