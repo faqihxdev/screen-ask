@@ -7,7 +7,7 @@ A Windows tray and macOS menu bar app that asks a coding agent about part of the
 Needs stable Rust, Node.js, PowerShell 7 and WebView2. Build with `cargo build --locked --release`.
 
 - Never start a build without `--check-ui` while the installed ScreenAsk is running. The app is single-instance, so the second launch makes the owner's copy start a capture.
-- Stay off the owner's installed copy, its stored T3 credential and real T3 threads. `cargo run --release --example synthetic -- --live` creates a real thread, so ask first.
+- Stay off the owner's installed copy, its stored T3 credential and real T3 threads, except to update the copy to the latest release. `cargo run --release --example synthetic -- --live` creates a real thread, so ask first.
 
 ## Check
 
@@ -43,6 +43,7 @@ The owner publishes each release. Installed copies update from the latest publis
 1. Set `version` in [desktop/Cargo.toml](desktop/Cargo.toml), the only place it lives, and run `cargo check` to update `Cargo.lock`. Merge that to `main`.
 2. Tag that commit `v<version>` and push the tag. [release.yml](.github/workflows/release.yml) builds a draft with the Windows installer, the macOS disk image and `latest.json`.
 3. Check the draft has the Windows installer, the macOS disk image and `latest.json`, then publish it with `gh release edit v<version> --draft=false --latest`.
+4. Update the owner's copies. On the PC, run the installer with `/S`, which installs over `%LOCALAPPDATA%\Programs\ScreenAsk`. On the Mac, replace `~/Applications/ScreenAsk.app` with the one in the disk image. Quit the running copy first, then start the new one and confirm its version.
 
 - The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `MACOS_CERTIFICATE` and `MACOS_CERTIFICATE_PASSWORD`. The owner keeps the originals outside the repository.
 - Never replace the updater key: installed copies would refuse every later update. A new macOS certificate makes everyone allow Screen Recording again.
