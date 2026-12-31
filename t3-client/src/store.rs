@@ -138,11 +138,11 @@ mod platform {
     }
     pub fn stored() -> bool {
         // While macOS asks the user about one read, every other Keychain call waits for the answer.
-        static FOUND: Mutex<String> = Mutex::new(String::new());
+        static FOUND: Mutex<Option<String>> = Mutex::new(None);
         let Ok(account) = account() else {
             return false;
         };
-        if *FOUND.lock().unwrap() == account {
+        if FOUND.lock().unwrap().as_ref() == Some(&account) {
             return true;
         }
         let found = ItemSearchOptions::new()
@@ -152,7 +152,7 @@ mod platform {
             .search()
             .is_ok();
         if found {
-            *FOUND.lock().unwrap() = account;
+            *FOUND.lock().unwrap() = Some(account);
         }
         found
     }
