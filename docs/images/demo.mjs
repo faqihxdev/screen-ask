@@ -31,7 +31,7 @@ async function record() {
       if (path === "frame.png") return route.fulfill({ body: frame, contentType: "image/png" });
       return route.fulfill({ path: here(path.startsWith("ui/") ? `../../${path}` : "demo.html") });
     });
-    const { scene } = await prepare(page, { slow: 6 });
+    const { scene } = await prepare(page, { slow: 10 });
     await page.addInitScript(() => {
       if (window === top) return;
       window.__TAURI__ = {
