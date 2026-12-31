@@ -1,6 +1,9 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const invoke = window.__TAURI__.core.invoke;
+// WebKit can run these scripts before the stylesheets are in, so wait for this before measuring.
+const styled = document.readyState === "complete" ? Promise.resolve() :
+  new Promise(resolve => window.addEventListener("load",() => resolve(),{once:true}));
 $(".close").innerHTML = '<svg><path d="m6 6 12 12M18 6 6 18"/></svg>';
 for (const icon of document.querySelectorAll("svg:not(.outline)")) {
   icon.setAttribute("viewBox", "0 0 24 24");

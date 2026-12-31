@@ -507,6 +507,7 @@ async function initialize() {
   canvas.width = width;
   canvas.height = height;
   await drawScreen(canvas);
+  await styled;
   // WebView2 rounds the viewport outward at fractional display scaling.
   const nativeWidth = width / devicePixelRatio, nativeHeight = height / devicePixelRatio;
   const native = Math.abs(nativeWidth-innerWidth) <= 1 && Math.abs(nativeHeight-innerHeight) <= 1;

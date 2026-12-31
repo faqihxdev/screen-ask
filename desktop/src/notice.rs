@@ -278,6 +278,9 @@ async fn check_resize(window: &WebviewWindow) -> bool {
             || (height == 360 && actual <= initial)
             || (height == collapsed && actual.abs_diff(initial) > 1)
         {
+            eprintln!(
+                "notice: asked for {height}, height {initial} to {actual}, bottom {bottom} to {edge}"
+            );
             return false;
         }
     }

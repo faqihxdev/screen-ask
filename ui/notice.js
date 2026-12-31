@@ -45,6 +45,7 @@
   action.onclick = () => close(true);
   card.onclick = e => { if (current.opens && !e.target.closest("button")) close(true); };
   document.onkeydown = e => { if (e.key === "Escape" && !e.repeat) close(false); };
+  await styled;
   await refresh();
   for (const event of ["mouseenter","mouseleave","focusin","focusout"]) card.addEventListener(event, () => requestAnimationFrame(schedule));
   window.addEventListener("blur",schedule);
