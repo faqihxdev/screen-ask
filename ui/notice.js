@@ -40,12 +40,15 @@
     await fit();
     schedule();
   }
-  window.refreshNotice = refresh;
+  let latest;
+  window.refreshNotice = () => latest = refresh();
   $(".close").onclick = () => close(false);
   action.onclick = () => close(true);
   card.onclick = e => { if (current.opens && !e.target.closest("button")) close(true); };
   document.onkeydown = e => { if (e.key === "Escape" && !e.repeat) close(false); };
-  await refresh();
+  window.refreshNotice();
+  // A newer refresh takes over from the first one.
+  for (let seen; seen !== latest;) await (seen = latest);
   for (const event of ["mouseenter","mouseleave","focusin","focusout"]) card.addEventListener(event, () => requestAnimationFrame(schedule));
   window.addEventListener("blur",schedule);
   window.addEventListener("focus",schedule);
