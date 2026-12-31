@@ -23,13 +23,6 @@ pub fn keep(window: &WebviewWindow) {
     static NEXT: AtomicU64 = AtomicU64::new(0);
 
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let _ = window.with_webview(move |view| {
-        let held = [view.ns_window(), view.inner()].map(|object| {
-            // SAFETY: the window is open and owns the page, so both are live objects here.
-            unsafe { Retained::retain(object.cast::<AnyObject>()) }
-        });
-        HELD.with(|all| all.borrow_mut().insert(id, held));
-    });
     let app = window.app_handle().clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
@@ -41,6 +34,14 @@ pub fn keep(window: &WebviewWindow) {
                 });
             });
         }
+    });
+    // Comes after the listener: a window closed in between would otherwise be held for good.
+    let _ = window.with_webview(move |view| {
+        let held = [view.ns_window(), view.inner()].map(|object| {
+            // SAFETY: the window is open and owns the page, so both are live objects here.
+            unsafe { Retained::retain(object.cast::<AnyObject>()) }
+        });
+        HELD.with(|all| all.borrow_mut().insert(id, held));
     });
 }
 
