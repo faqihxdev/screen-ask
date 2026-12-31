@@ -1,5 +1,4 @@
-// Draws the README pictures that show the app: overlay-states.png from the real pages in ui/,
-// and screenask-still.png from screenask-demo.svg. A picture whose pixels did not change is left alone.
+// Draws overlay-states.png for the README from the real pages in ui/. It is left alone when its pixels did not change.
 // Setup once: npm ci --prefix docs/images && npx --prefix docs/images playwright-core install chromium
 // Run: node docs/images/render.mjs
 import { chromium } from "playwright-core";
@@ -175,16 +174,6 @@ async function states(browser) {
   return compose(browser, W * 2, H * 2, layers);
 }
 
-async function still(browser) {
-  const svg = readFileSync(new URL("screenask-demo.svg", here));
-  const page = await browser.newPage({ viewport: { width: 960, height: 504 }, deviceScaleFactor: 2, reducedMotion: "reduce" });
-  await page.setContent(`<style>html,body{margin:0;background:transparent}img{display:block}</style><img src="data:image/svg+xml;base64,${svg.toString("base64")}">`);
-  await page.waitForTimeout(200);
-  const png = await page.screenshot({ omitBackground: true });
-  await page.close();
-  return png;
-}
-
 // Lays the screenshots out at their own pixel size and photographs them, so no image library is needed.
 async function compose(browser, width, height, layers) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
@@ -225,7 +214,7 @@ const browser = await chromium.launch({
   args: ["--ignore-gpu-blocklist", "--enable-gpu", ...(process.platform === "win32" ? ["--use-angle=d3d11"] : [])],
 });
 try {
-  for (const [name, draw] of [["overlay-states.png", states], ["screenask-still.png", still]]) {
+  for (const [name, draw] of [["overlay-states.png", states]]) {
     const file = new URL(name, here);
     const png = await draw(browser);
     if (await same(browser, png, readFileSync(file))) console.log(name, "unchanged");

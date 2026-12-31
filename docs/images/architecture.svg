@@ -1,50 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="460" viewBox="0 0 1080 460" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="600" viewBox="0 0 1280 600" role="img" aria-labelledby="title desc">
   <title id="title">ScreenAsk architecture</title>
-  <desc id="desc">The shortcut or tray starts a capture. The Rust desktop app passes a frozen frame to the overlay, renders the selection through capture-core, and sends the PNG and prompt through t3-client. Local T3 Code handles the model request. Replies appear in a chat window while they are written.</desc>
+  <desc id="desc">A shortcut or the tray icon starts the Rust desktop app, which freezes one frame and shows it in the capture overlay. The overlay returns the selection to capture-core, which crops it, draws the pen marks and blacks out redactions before it encodes the PNG. t3-client sends the PNG and prompt to local T3 Code over loopback, and agent-tools runs Claude Code, Codex, Antigravity or a command and reads its output. Replies stream into the chat window. Earlier messages are read, never changed, from the tools' own session files. Only the agents talk to their model providers.</desc>
   <defs>
     <style>
-      text { font: 16px 'Segoe UI', -apple-system, sans-serif; fill: #c4c4c4 }
-      .name { font-size: 20px; font-weight: 600; fill: #f5f5f5 }
-      .label { font-size: 15px; fill: #aaa; text-anchor: middle }
+      text { font: 14px 'Segoe UI', -apple-system, system-ui, sans-serif; fill: #a3a3a3 }
+      .head { font-size: 22px; font-weight: 600; fill: #f5f5f5 }
+      .name { font-size: 19px; font-weight: 600; fill: #f5f5f5 }
+      .code { font: 13px ui-monospace, 'Cascadia Mono', Consolas, monospace; fill: #a3a3a3 }
+      .edge { font: 13px ui-monospace, 'Cascadia Mono', Consolas, monospace; fill: #8f8f8f; text-anchor: middle }
+      .edge.side { text-anchor: start }
+      .zone { font-size: 13px; fill: #737373 }
       .node { fill: #171717; stroke: #404040; stroke-width: 1.5 }
-      .line { fill: none; stroke: #aaa; stroke-width: 1.8; stroke-linejoin: round; marker-end: url(#tip) }
-      .both { marker-start: url(#tip) }
+      .gate { fill: #171717; stroke: #f59e0b; stroke-width: 1.5; stroke-dasharray: 6 5 }
+      .line { fill: none; stroke: #8f8f8f; stroke-width: 1.8; stroke-linejoin: round; marker-end: url(#tip) }
+      .image { stroke: #9ae600; marker-end: url(#lime) }
+      .both { marker-start: url(#lime) }
     </style>
     <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M2 1 9 5 2 9" stroke="#aaa" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+      <path d="M2 1 9 5 2 9" stroke="#8f8f8f" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+    </marker>
+    <marker id="lime" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M2 1 9 5 2 9" stroke="#9ae600" stroke-width="1.6" stroke-linecap="round" fill="none"/>
     </marker>
   </defs>
-  <rect width="1080" height="460" rx="16" fill="#0c0c0c"/>
-  <text x="32" y="42" class="name">ScreenAsk architecture</text>
-  <g>
-    <path class="line" d="M276 119H343V158H411"/>
-    <path class="line both" d="M276 247H411"/>
-    <path class="line" d="M443 285V296H343V375H276"/>
-    <path class="line both" d="M540 285V336"/>
-    <path class="line both" d="M669 183H804"/>
-    <path class="line both" d="M926 229V311"/>
-    <text class="label" x="343" y="102">Start capture</text>
-    <text class="label" x="343" y="217">Frame and</text>
-    <text class="label" x="343" y="236">selection</text>
-    <text class="label" x="343" y="401">Reply so far</text>
-    <text class="label" x="736" y="150">Prompt, PNG,</text>
-    <text class="label" x="736" y="169">destination</text>
-    <text class="label" x="736" y="208">Reply</text>
-    <text x="555" y="316">Crop and ink</text>
-    <text x="940" y="265">Local MCP</text>
-    <text x="940" y="285">and upload</text>
-  </g>
-  <rect class="node" x="32" y="72" width="244" height="94" rx="12"/>
-  <text class="name" x="51" y="111">Shortcut or tray</text>
-  <text x="51" y="138">Windows and macOS</text>
-  <rect class="node" x="32" y="200" width="244" height="94" rx="12"/>
-  <text class="name" x="51" y="239">Capture overlay</text>
-  <text x="51" y="266">Area, pen, and prompt</text>
-  <rect class="node" x="32" y="328" width="244" height="94" rx="12"/>
-  <text class="name" x="51" y="367">Chat windows</text>
-  <text x="51" y="394">Stream, reply, or retry</text>
-  <rect x="411" y="104" width="258" height="181" rx="12" fill="#202020" stroke="#727272" stroke-width="1.5"/>
-  <g transform="translate(433 130)">
+  <rect width="1280" height="600" rx="16" fill="#0c0c0c"/>
+  <text x="32" y="52" class="head">ScreenAsk architecture</text>
+
+  <!-- Boundary between this computer and the providers -->
+  <path d="M1066 72V520" stroke="#404040" stroke-width="1.5" stroke-dasharray="4 6"/>
+  <text x="1054" y="84" class="zone" text-anchor="end">this computer</text>
+  <text x="1078" y="84" class="zone">internet</text>
+
+  <!-- Edges -->
+  <path class="line" d="M272 136H370"/>
+  <text x="322" y="127" class="edge">start</text>
+  <path class="line" d="M412 176V218H152V258"/>
+  <text x="322" y="210" class="edge">frozen frame</text>
+  <path class="line" d="M272 300H370"/>
+  <text x="322" y="291" class="edge">selection</text>
+  <path class="line image" d="M502 340V422"/>
+  <text x="514" y="386" class="edge side">PNG + prompt</text>
+  <path class="line image both" d="M634 436H722V136H810"/>
+  <text x="767" y="127" class="edge">loopback</text>
+  <path class="line image both" d="M634 452H752V300H810"/>
+  <text x="782" y="291" class="edge">stdout</text>
+  <path class="line" d="M812 488H634"/>
+  <text x="722" y="480" class="edge">read only</text>
+  <path class="line" d="M372 464H274"/>
+  <text x="322" y="455" class="edge">reply stream</text>
+  <path class="line both" d="M1034 136H1098" style="marker-start: url(#tip)"/>
+  <path class="line both" d="M1034 300H1098" style="marker-start: url(#tip)"/>
+
+  <!-- What you see -->
+  <rect class="node" x="32" y="96" width="240" height="80" rx="12"/>
+  <text x="52" y="128" class="name">Shortcut</text>
+  <text x="52" y="152">or the tray / menu bar icon</text>
+  <rect class="node" x="32" y="260" width="240" height="80" rx="12"/>
+  <text x="52" y="292" class="name">Capture overlay</text>
+  <text x="52" y="316">select, pen, redact, ask</text>
+  <rect class="node" x="32" y="424" width="240" height="80" rx="12"/>
+  <text x="52" y="456" class="name">Chat window</text>
+  <text x="52" y="480">streams, takes follow-ups</text>
+
+  <!-- ScreenAsk -->
+  <rect class="node" x="372" y="96" width="260" height="80" rx="12"/>
+  <g transform="translate(392 113)">
     <path fill="#9ae600" d="M1.464 1.464A5 5 0 0 0 0 5V11.5a1.5 1.5 0 0 0 3 0V5A2 2 0 0 1 3.586 3.586L3.711 3.461L1.589 1.489Z"/>
     <path fill="#bbf451" d="M1.464 1.464A5 5 0 0 1 5 0H11.5a1.5 1.5 0 0 1 0 3H5A2 2 0 0 0 3.586 3.586Z"/>
     <g transform="rotate(180 10 10)">
@@ -53,20 +73,37 @@
     </g>
     <circle cx="10" cy="10" r="2.917" fill="#bbf451"/>
   </g>
-  <text class="name" x="463" y="147">ScreenAsk</text>
-  <text x="433" y="178">Rust desktop app · Tauri 2</text>
-  <path d="M433 196H647" stroke="#454545"/>
-  <text x="433" y="224">Capture one display</text>
-  <text x="433" y="251">Manage windows and runs</text>
-  <rect class="node" x="411" y="336" width="258" height="86" rx="12"/>
-  <text class="name" x="432" y="371">capture-core</text>
-  <text x="432" y="398">Render the selected PNG</text>
-  <rect class="node" x="804" y="104" width="244" height="125" rx="12"/>
-  <text class="name" x="825" y="142">t3-client</text>
-  <text x="825" y="173">List projects and threads</text>
-  <text x="825" y="199">Start or continue threads</text>
-  <rect class="node" x="804" y="311" width="244" height="111" rx="12"/>
-  <text class="name" x="825" y="349">T3 Code</text>
-  <text x="825" y="377">Local desktop app</text>
-  <text x="825" y="401">Configured model provider</text>
+  <text x="422" y="130" class="name">desktop</text>
+  <text x="392" y="156" class="code">Rust · Tauri 2 · xcap</text>
+  <rect class="gate" x="372" y="260" width="260" height="80" rx="12"/>
+  <text x="392" y="292" class="name">capture-core</text>
+  <text x="392" y="316">crop, ink, black out, PNG</text>
+  <rect class="node" x="372" y="424" width="260" height="80" rx="12"/>
+  <text x="392" y="456" class="name">Agent clients</text>
+  <text x="392" y="480" class="code">t3-client · agent-tools</text>
+
+  <!-- Agents -->
+  <rect class="node" x="812" y="96" width="220" height="80" rx="12"/>
+  <text x="832" y="128" class="name">T3 Code</text>
+  <text x="832" y="152">local app</text>
+  <rect class="node" x="812" y="260" width="220" height="80" rx="12"/>
+  <text x="832" y="288" class="name">CLI agents</text>
+  <text x="832" y="309">Claude Code · Codex ·</text>
+  <text x="832" y="328">Antigravity · a command</text>
+  <rect class="node" x="812" y="424" width="220" height="80" rx="12"/>
+  <text x="832" y="456" class="name">Session files</text>
+  <text x="832" y="480">each tool's own history</text>
+
+  <!-- Providers -->
+  <rect class="node" x="1100" y="96" width="148" height="244" rx="12"/>
+  <text x="1120" y="200" class="name">Model</text>
+  <text x="1120" y="224" class="name">providers</text>
+  <text x="1120" y="250">your agent's</text>
+  <text x="1120" y="268">own sign-in</text>
+
+  <!-- Legend -->
+  <path d="M32 560H64" stroke="#9ae600" stroke-width="1.8"/>
+  <text x="74" y="565">the image and prompt</text>
+  <rect x="262" y="551" width="32" height="18" rx="5" fill="none" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="304" y="565">redactions turn black here, before the PNG exists</text>
 </svg>
