@@ -5,7 +5,7 @@ const resetScrollbar = overlayScrollbar(list);
 overlayScrollbar(box);
 const rows = new Map();
 const COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span>Copy</span>';
-let ready = false, loaded = false, drawing = false, stale = false, pinned = true, saving, picks = 0, unsent = 0, picking = Promise.resolve();
+let ready = false, loaded = false, drawing = false, stale = false, pinned = true, saving, picks = 0, unsent = 0, picking = Promise.resolve(), runs = null;
 
 const add = (parent,tag,name) => {
   const node = document.createElement(tag);
@@ -27,7 +27,7 @@ window.refreshChat = async () => {
       const before = picks, chat = await invoke("chat_content",{known});
       draw(chat);
       // An answer from before the last pick has the model from before it too.
-      if (before === picks && !unsent) modelPicker.follow(chat.model,pickModel);
+      if (before === picks && !unsent) modelPicker.follow(runs = chat.model,pickModel);
     }
   } finally {
     drawing = false;
@@ -40,6 +40,8 @@ function pickModel(model) {
   picking = picking.then(() => invoke("chat_model",{model})).then(() => true,() => false).then(taken => {
     picks++;
     unsent--;
+    if (taken) runs = model;
+    else if (!unsent) modelPicker.follow(runs,pickModel);
     window.refreshChat();
     return taken;
   });

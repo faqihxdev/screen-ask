@@ -486,7 +486,7 @@ fn join(app: &AppHandle, session: Session) -> Arc<Chat> {
             if let (Session::Tool(old), Session::Tool(new)) =
                 (&mut chat.talk.lock().unwrap().session, session)
             {
-                old.tool = new.tool;
+                old.update(new.tool);
             }
             chat
         }

@@ -247,6 +247,13 @@ pub struct Command {
 }
 
 impl Command {
+    /// Takes the tool's commands as the settings have them now.
+    pub fn update(&mut self, tool: Tool) {
+        let model = self.model.take();
+        self.model = model.map(|model| fit(&tool, model.clone()).unwrap_or(model));
+        self.tool = tool;
+    }
+
     /// Runs the tool with the question and blocks until it stops.
     pub fn turn(&mut self, app: &AppHandle, ask: &Ask, sink: Sink) -> Result<Done, Failure> {
         let stopped = |err: anyhow::Error| Failure::Stopped(format!("{err:#}"));
