@@ -28,7 +28,7 @@
     redraw();
     metrics.pen = ms(360,i => {
       line.push([i,120+Math.sin(i/12)*60]);
-      paint(line.slice(-2));
+      paint(line.slice(-2), true);
     });
     edits.pop();
     routes.open();

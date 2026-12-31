@@ -192,14 +192,18 @@ function select(next) {
   layout();
   (rect ? promptBox : surface).focus();
 }
-function paint(points) {
+function paint(points, added) {
   const ctx = marks.getContext("2d");
   ctx.lineCap = ctx.lineJoin = "round";
   ctx.beginPath();
   ctx.moveTo(...points[0]);
   for (const [x,y] of points.slice(1)) ctx.lineTo(x,y);
   if (points.length === 1) ctx.lineTo(points[0][0]+0.01, points[0][1]);
-  for (const [color,weight] of [["black",7],["white",4]]) {
+  const layers = [["black",7],["white",4]];
+  // The outline of a piece added to a line goes under it, or it would cut into the piece before.
+  if (added) layers.reverse();
+  for (const [color,weight] of layers) {
+    ctx.globalCompositeOperation = added && color === "black" ? "destination-over" : "source-over";
     ctx.strokeStyle = color;
     ctx.lineWidth = weight*sx();
     ctx.stroke();
@@ -311,7 +315,7 @@ surface.onpointermove = e => {
     const p = point(e);
     if (Math.hypot(p[0]-line.at(-1)[0], p[1]-line.at(-1)[1]) < 1) return;
     line.push(p);
-    paint(line.slice(-2));
+    paint(line.slice(-2), true);
   } else if (mode === "move") {
     rect = {...old,x:clamp(old.x+a-x,0,frameWidth-old.w),y:clamp(old.y+b-y,0,frameHeight-old.h)};
   } else {
