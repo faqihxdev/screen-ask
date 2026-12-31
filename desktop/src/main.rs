@@ -61,12 +61,14 @@ fn main() {
             capture::cancel,
             capture::submit,
             capture::models,
+            capture::thread_model,
             chat::chat_content,
             chat::chat_image,
             chat::chat_ready,
             chat::chat_send,
             chat::chat_retry,
             chat::chat_draft,
+            chat::chat_model,
             chat::chat_open,
             chat::chat_close,
             chat::checked,
@@ -186,12 +188,15 @@ fn main() {
     });
 }
 
-/// The check keeps its windows hidden, and WebKit slows hidden pages down. People see them shown.
-fn awake<'a, R: tauri::Runtime, M: Manager<R>>(
+/// The check keeps its windows hidden, and WebKit slows hidden pages down. It stores nothing,
+/// because the installed app keeps its choices in the same place.
+fn checkable<'a, R: tauri::Runtime, M: Manager<R>>(
     builder: tauri::WebviewWindowBuilder<'a, R, M>,
 ) -> tauri::WebviewWindowBuilder<'a, R, M> {
     if smoke_test() {
-        builder.background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+        builder
+            .incognito(true)
+            .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
     } else {
         builder
     }

@@ -110,7 +110,7 @@ pub fn create(app: &AppHandle) -> anyhow::Result<()> {
         Some(display) => display.inner().clone(),
         None => capture::active_monitor(app)?,
     };
-    let window = crate::awake(WebviewWindowBuilder::new(
+    let window = crate::checkable(WebviewWindowBuilder::new(
         app,
         "settings",
         WebviewUrl::App("settings.html".into()),

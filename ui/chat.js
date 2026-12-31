@@ -5,7 +5,7 @@ const resetScrollbar = overlayScrollbar(list);
 overlayScrollbar(box);
 const rows = new Map();
 const COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span>Copy</span>';
-let ready = false, loaded = false, drawing = false, stale = false, pinned = true, saving;
+let ready = false, loaded = false, drawing = false, stale = false, pinned = true, saving, picks = 0, unsent = 0, picking = Promise.resolve();
 
 const add = (parent,tag,name) => {
   const node = document.createElement(tag);
@@ -24,12 +24,25 @@ window.refreshChat = async () => {
     while (stale) {
       stale = false;
       const known = Object.fromEntries([...rows].map(([id,row]) => [id,row.rev]));
-      draw(await invoke("chat_content",{known}));
+      const before = picks, chat = await invoke("chat_content",{known});
+      draw(chat);
+      // An answer from before the last pick has the model from before it too.
+      if (before === picks && !unsent) modelPicker.follow(chat.model,pickModel);
     }
   } finally {
     drawing = false;
   }
 };
+
+function pickModel(model) {
+  picks++;
+  unsent++;
+  picking = picking.then(() => invoke("chat_model",{model})).catch(() => {}).then(() => {
+    picks++;
+    unsent--;
+    window.refreshChat();
+  });
+}
 
 function draw(chat) {
   $("#title").textContent = $("#title").title = chat.title;
@@ -172,6 +185,7 @@ async function submit() {
   update();
   pinned = true;
   try {
+    await picking;
     await invoke("chat_send",{message});
   } catch {
     box.value = message + box.value;
@@ -186,7 +200,7 @@ box.onkeydown = e => {
 };
 form.onsubmit = e => { e.preventDefault(); submit(); };
 form.onmousedown = e => {
-  if (e.target.closest("button,textarea,.scroll-thumb")) return;
+  if (e.target.closest("button,textarea,.scroll-thumb,#modelPicker")) return;
   e.preventDefault();
   box.focus();
 };
@@ -198,6 +212,7 @@ const close = async () => {
 $(".close").onclick = close;
 $("#open").onclick = () => invoke("chat_open");
 document.onkeydown = e => {
+  if (modelPicker.visible() && !e.isComposing && e.keyCode !== 229) return modelPicker.handle(e);
   if (e.key === "Escape" && !e.repeat && !e.isComposing && e.keyCode !== 229) close();
 };
 $("header").onmousedown = e => {

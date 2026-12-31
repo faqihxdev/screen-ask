@@ -131,7 +131,8 @@ export function Checkout() {
       const threads = [thread("a","Speed up product search",store,34),thread("b","Retry failed webhooks",api,150)];
       const tool = (id,name) => ({id,name,
         directory:{projects:[store,api,docs],threads,history:{thread:"a",project:"storefront"}},
-        models:id === "t3" ? null : [{instance:id,provider:name,id:"",label:"Default model",favorite:false,options:[]}]});
+        models:id === "t3" ? null : ["sonnet","opus","haiku","fable"].map(model => ({instance:id,provider:name,id:model,label:model,favorite:false,
+          options:[{id:"effort",values:["low","medium","high","xhigh","max"]}]}))});
       return {width:innerWidth * devicePixelRatio,height:innerHeight * devicePixelRatio,refresh:false,previous:null,tool:"t3",
         tools:[tool("t3","T3 Code"),tool("claude","Claude Code"),tool("codex","Codex"),tool("antigravity","Antigravity")]};
     },
@@ -158,6 +159,7 @@ export function Checkout() {
       }
       app.image = await (await crop.convertToBlob()).arrayBuffer();
       app.title = message;
+      app.model = target.model;
       app.place = "Claude Code · " + (target.project ?? "Scratch");
       element("overlay").replaceChildren();
       element("overlay").classList.remove("shown");
@@ -182,7 +184,7 @@ export function Checkout() {
         add("q" + n,0,{agent:false,text:message,images});
         add("r" + n,rev,{agent:true,text:activity ? null : text,html:render(text),activity});
       });
-      return {title:app.title,place:app.place,open:"Claude Code",converses:true,cut:false,draft:"",items,
+      return {title:app.title,place:app.place,open:"Claude Code",converses:true,cut:false,draft:"",model:app.model,items,
         ready:!app.turns.at(-1).activity};
     },
 

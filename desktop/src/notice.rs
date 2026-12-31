@@ -169,7 +169,7 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
         bounds.position.x + bounds.size.width as i32 - ((width + margin) * scale) as i32,
         bounds.position.y + bounds.size.height as i32 - ((height + margin) * scale) as i32,
     );
-    let window = crate::awake(WebviewWindowBuilder::new(
+    let window = crate::checkable(WebviewWindowBuilder::new(
         app,
         "notice",
         WebviewUrl::App("notice.html".into()),

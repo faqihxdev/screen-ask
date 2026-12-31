@@ -18,7 +18,7 @@
     },
     {
       "frames": "agent",
-      "caption": "Pick your agent and project",
+      "caption": "Pick your agent, project and model",
       "camera": [
         { "at": 0, "focus": [690, 259], "zoom": 1.35 },
         { "at": 0, "over": 0.6, "focus": [690, 345], "zoom": 1.35 }

@@ -8,7 +8,7 @@ use crate::{
 };
 use std::{collections::HashMap, path::PathBuf, sync::atomic::Ordering::Relaxed};
 use t3_client::{
-    Client, Destination, Launch, QuickModel, Step, Submission, Thread, Unconfirmed, expired,
+    Client, Destination, Launch, ModelChoice, Step, Submission, Thread, Unconfirmed, expired,
 };
 use tauri::{AppHandle, Manager};
 
@@ -144,6 +144,8 @@ pub struct Task {
     to: Destination,
     pub title: String,
     pub launch: Option<Launch>,
+    /// What the thread ran with last. None until that is known.
+    pub model: Option<ModelChoice>,
 }
 
 impl Task {
@@ -156,6 +158,7 @@ impl Task {
             to,
             title,
             launch: None,
+            model: None,
         }
     }
 
@@ -176,14 +179,8 @@ impl Task {
     }
 
     pub fn place(&self) -> String {
-        match &self.to {
-            Destination::Quick(model) => format!("Quick answer · {}", label(model)),
-            to => format!("T3 Code · {}", to.project().map_or("Scratch", |p| &p.title)),
-        }
-    }
-
-    fn quick(&self) -> bool {
-        matches!(self.to, Destination::Quick(_))
+        let project = self.to.project();
+        format!("T3 Code · {}", project.map_or("Scratch", |p| &p.title))
     }
 
     fn submission(&self, ask: &Ask) -> Option<Submission> {
@@ -201,6 +198,7 @@ impl Task {
         };
         Some(Submission {
             destination,
+            model: ask.model.clone(),
             message: ask.text.clone(),
             png: ask.png()?.clone(),
             request_id: ask.id,
@@ -229,7 +227,10 @@ impl Task {
         })?;
         let mut image = None;
         if let Some(ask) = ask {
-            let continued = self.thread().is_some();
+            let known = self.thread().map(str::to_owned);
+            if let (Some(thread), Some(model)) = (&known, &ask.model) {
+                client.set_model(thread, model).map_err(failure)?;
+            }
             let request = self.submission(ask);
             let launch = match (&request, self.thread()) {
                 (Some(request), _) => client.launch(request),
@@ -237,13 +238,17 @@ impl Task {
                 (None, None) => return Err(Failure::NotSent),
             }
             .map_err(failure)?;
-            if let Some(request) = request.filter(|_| !self.quick()) {
+            if let Some(request) = request {
                 destinations::remember(app, &request, &launch);
                 image = remember(app, &launch, &request.png);
             }
+            self.model = ask.model.clone();
+            if self.model.is_none() {
+                self.model = client.model(&launch.thread_id).ok();
+            }
             self.launch = Some(launch);
             sink(Event::Delivered(Session::T3(Box::new(self.clone()))));
-            if continued {
+            if known.is_some() {
                 self.history(app, &mut client, sink);
             }
         }
@@ -299,19 +304,20 @@ impl Task {
         open(app, self.link().map(str::to_owned));
     }
 
+    /// Threads in Scratch leave the active list once they are answered.
     pub fn settle(&self) -> bool {
-        self.quick()
+        self.to.project().is_none()
             && self.launch.as_ref().is_some_and(|launch| {
                 launch.link.is_some()
                     && Client::open(false)
-                        .and_then(|mut c| c.settle_answer(launch))
+                        .and_then(|mut c| c.settle(launch))
                         .unwrap_or(false)
             })
     }
 
     pub fn reopen(&self) -> anyhow::Result<()> {
         match &self.launch {
-            Some(launch) => Client::open(false)?.reopen_answer(launch),
+            Some(launch) => Client::open(false)?.reopen(launch),
             None => Ok(()),
         }
     }
@@ -328,14 +334,6 @@ fn remember(app: &AppHandle, launch: &Launch, png: &[u8]) -> Option<PathBuf> {
     };
     record::add(app, None, &key, &turn);
     Some(image)
-}
-
-fn label(model: &QuickModel) -> &str {
-    match model.model.as_str() {
-        "claude-opus-5-5" => "Opus 5.5",
-        "gemini-4-neon" => "Gemini 4 Neon",
-        id => id,
-    }
 }
 
 pub fn title(status: &str) -> &'static str {

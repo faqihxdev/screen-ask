@@ -55,7 +55,7 @@ pub fn history(tool: &Tool, session: &str) -> Option<History> {
     (!history.messages.is_empty()).then_some(history)
 }
 
-fn folder(variable: &str, otherwise: &str) -> PathBuf {
+pub fn folder(variable: &str, otherwise: &str) -> PathBuf {
     env::var_os(variable)
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(otherwise))

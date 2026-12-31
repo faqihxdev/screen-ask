@@ -1,0 +1,39 @@
+#model { flex:none; max-width:230px; min-height:32px; padding:0 10px; border-radius:17px; font-size:13px; color:#e6e6e6 }
+#model[aria-expanded=true] { background:var(--hover) }
+#model span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#model svg { width:15px; height:15px }
+#model .bolt { width:13px; height:13px; margin-left:-1px; fill:currentColor; stroke:none; color:var(--soft) }
+.logo { fill:currentColor; stroke:none }
+
+.search { flex:none; display:flex; align-items:center; gap:9px; padding:1px 8px 5px 16px; border-bottom:1px solid var(--line); color:var(--soft) }
+.search:focus-within { color:white; border-color:#ffffff52 }
+.search button { padding:0; min-height:32px; min-width:32px; border-radius:50% }
+.search input { flex:1; min-width:0; outline:none; padding:7px 0; color:white; user-select:text; -webkit-user-select:text }
+.search input::placeholder { color:var(--soft); opacity:1 }
+.search input::-webkit-search-cancel-button { display:none }
+.group { font-size:12px; color:var(--soft); padding:10px 11px 5px; overflow-wrap:anywhere }
+
+#modelPicker { position:absolute; z-index:3; display:flex; flex-direction:column; width:min(362px,100%); padding:6px 0; border-radius:22px; cursor:default }
+#models { max-height:192px; padding:5px 6px; overscroll-behavior:contain }
+#models .group { padding:6px 10px 3px }
+#models button { flex:none; display:flex; justify-content:flex-start; width:100%; gap:9px; padding:6px 10px; font-size:14px; text-align:left; border-radius:14px }
+#models button span { flex:1; min-width:0; overflow-wrap:anywhere }
+#models button svg { width:15px; height:15px }
+#models button[aria-pressed=true] { background:var(--hover); color:white }
+#models button:not([aria-pressed=true]) svg:last-child { visibility:hidden }
+#models button:focus-visible { outline-offset:-2px }
+#settings { flex:none; padding:2px 6px 0; border-top:1px solid var(--line); font-size:13px }
+#settings .group { padding:6px 10px 3px }
+#levels { display:flex; flex-wrap:wrap; gap:2px; margin:2px 4px 4px; padding:2px; border-radius:16px; background:var(--fill) }
+#levels button { flex:1 1 auto; min-width:0; min-height:28px; padding:0 6px; font-size:12px; border-radius:14px; color:#ddd }
+#levels button[aria-pressed=true] { background:white; color:black }
+#fast { display:flex; justify-content:space-between; width:100%; min-height:34px; padding:0 10px; font-weight:500 }
+#fast i { width:31px; height:18px; background:#ffffff47; border-radius:20px; padding:3px }
+#fast i::before { content:""; display:block; width:12px; height:12px; border-radius:50%; background:white }
+#fast[aria-checked=true] i { background:white }
+#fast[aria-checked=true] i::before { margin-left:auto; background:black }
+@media(forced-colors:active) {
+  #levels button[aria-pressed=true] { outline:2px solid Highlight; outline-offset:-2px }
+  #fast i { border:1px solid ButtonText }
+  #fast i::before { background:ButtonText }
+}

@@ -1,10 +1,11 @@
 mod directory;
 mod follow;
+mod models;
 mod pairing;
-mod quick;
+mod settle;
 pub use directory::{Directory, Thread};
-pub use follow::{Message, Progress, Step, asked, quick_prompt};
-pub use quick::{Model, QuickModel};
+pub use follow::{Message, Progress, Step, asked};
+pub use models::{Model, ModelChoice};
 mod rpc;
 #[cfg(feature = "perf")]
 pub use rpc::measure_delivery;
@@ -29,7 +30,6 @@ pub struct Project {
 pub enum Destination {
     New(Option<Project>),
     Reply(Thread),
-    Quick(QuickModel),
 }
 
 impl Destination {
@@ -37,7 +37,6 @@ impl Destination {
         match self {
             Self::New(project) => project.as_ref(),
             Self::Reply(thread) => thread.project.as_ref(),
-            Self::Quick(_) => None,
         }
     }
 }
@@ -63,6 +62,8 @@ impl std::fmt::Display for Unreadable {
 
 pub struct Submission {
     pub destination: Destination,
+    /// What a new thread starts with instead of T3's default. A reply keeps its thread's.
+    pub model: Option<ModelChoice>,
     pub message: String,
     pub png: Arc<Vec<u8>>,
     pub request_id: Uuid,
@@ -114,7 +115,7 @@ impl Submission {
     pub fn title(&self) -> String {
         match &self.destination {
             Destination::Reply(t) => t.title.clone(),
-            Destination::New(_) | Destination::Quick(_) => title(&self.message),
+            Destination::New(_) => title(&self.message),
         }
     }
 
@@ -123,7 +124,7 @@ impl Submission {
             "attachments":[{"id":attachment,"name":"selection.png","type":"image","mimeType":"image/png","sizeBytes":self.png.len()}]});
         match &self.destination {
             Destination::Reply(thread) => args["threadId"] = thread.id.clone().into(),
-            Destination::New(_) | Destination::Quick(_) => {
+            Destination::New(_) => {
                 args["title"] = self.title().into();
                 args["clientRequestId"] = self.request_id.simple().to_string().into();
                 if let Some(p) = self.destination.project() {
@@ -131,9 +132,8 @@ impl Submission {
                 } else {
                     args["scratch"] = true.into();
                 }
-                if let Destination::Quick(model) = &self.destination {
+                if let Some(model) = &self.model {
                     args["modelSelection"] = json!(model);
-                    args["message"] = quick_prompt(&self.message).into();
                 }
             }
         }
@@ -150,7 +150,7 @@ impl Client {
             .and_then(|_| {
                 let args = request.arguments(id);
                 match &request.destination {
-                    Destination::New(_) | Destination::Quick(_) => {
+                    Destination::New(_) => {
                         let result = self.tool("t3_thread_launch", args)?;
                         launch_result(&result, None)
                     }
@@ -209,6 +209,7 @@ mod tests {
     fn uses_project_defaults_and_stable_retry() {
         let mut req = Submission {
             destination: Destination::New(None),
+            model: None,
             message: format!("{}\nsecond", "🌎".repeat(75)),
             png: vec![1, 2].into(),
             request_id: Uuid::new_v4(),
@@ -254,6 +255,7 @@ mod tests {
         assert!(launch_result(&json!({"threadId":"other","runId":"r"}), Some(&thread)).is_err());
         let req = Submission {
             destination: Destination::Reply(thread),
+            model: None,
             message: "Follow up".into(),
             png: vec![1, 2].into(),
             request_id: Uuid::new_v4(),

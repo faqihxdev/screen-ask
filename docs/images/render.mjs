@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const here = new URL(".", import.meta.url);
 const ui = (name) => new URL(`../../ui/${name}`, here).href;
-const W = 1016, H = 680;
+const W = 1016, H = 700;
 
 // The same mountains, moon and skyline behind every window, so the glass has something to blur.
 const scene = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
@@ -61,12 +61,15 @@ async function overlay(browser) {
       thread("c", "Tokyo itinerary", trips, 12),
       thread("d", "Weekly brief", brief, 90),
     ];
-    const effort = { id: "effort", values: ["low", "medium", "high", "xhigh"], default: "high" };
+    const effort = { id: "effort", values: ["low", "medium", "high", "xhigh", "max"], default: "high" };
+    const speed = { id: "serviceTier", values: ["default", "priority"], default: "default" };
+    const fast = { instanceId: "codex", model: "gpt-6.3-astra", options: { effort: "high", serviceTier: "priority" } };
+    localStorage.setItem("screenask.models.v1", JSON.stringify({ tools: { t3: fast }, options: {} }));
     const model = (instance, provider, id, label, favorite, options) => ({ instance, provider, id, label, favorite, options });
     const models = [
       model("claudeAgent", "Claude", "claude-opus-5-5", "Claude Opus 5.5", true, [effort]),
       model("antigravity", "Antigravity", "gemini-4-neon", "Gemini 4 Neon", true, [effort]),
-      model("codex", "Codex", "gpt-6.3-astra", "GPT-6.3 Astra", false, [effort]),
+      model("codex", "Codex", "gpt-6.3-astra", "GPT-6.3 Astra", false, [effort, speed]),
       model("claudeAgent", "Claude", "claude-haiku-5-5", "Claude Haiku 5.5", false, [effort]),
       model("claudeAgent", "Claude", "claude-sonnet-5-5", "Claude Sonnet 5.5", false, [effort]),
     ];
@@ -151,13 +154,14 @@ async function states(browser) {
   const reply = (id, html, activity = null) => ({ id, rev: 0, body: { agent: true, text: activity ? null : "x", html, images: 0, activity, note: "", button: "" } });
   const chat = {
     title: "Tokyo itinerary", place: "T3 Code · Trips", open: "T3", converses: true, ready: true, cut: false, draft: "",
+    model: { instanceId: "codex", model: "gpt-6.3-astra", options: { effort: "high", serviceTier: "priority" } },
     items: [
       asked("a", "How long do I have before my 7 pm dinner?", 1),
       reply("b", "<p>You have <strong>90 minutes</strong> from landing to dinner.</p><p>Allow time for immigration and baggage, then leave Haneda by</p>", "Searching the web"),
     ],
   };
   const windows = [
-    ["chat.html", 412, 430, { chat_content: chat, chat_image: await itinerary(browser) }],
+    ["chat.html", 412, 460, { chat_content: chat, models: [], chat_image: await itinerary(browser) }],
     ["notice.html", 412, 176, { content: { title: "T3 replied", body: "You have 90 minutes from landing to dinner. Allow time for immigration and baggage, then leave Haneda by 18:15.", label: "Open chat", sticky: false, opens: true } }],
   ];
   let y = 76;

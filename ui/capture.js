@@ -5,7 +5,7 @@ const toolbar = $("nav"), size = $("#size");
 const resetPromptScrollbar = overlayScrollbar(promptBox);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
 const px = value => value + "px";
-const openPicker = () => [toolPicker,quickPicker].find(p => p.visible());
+const openPicker = () => [toolPicker,modelPicker].find(p => p.visible());
 let width, height;
 let rect, gesture, tool = null, sending = false;
 const edits = [];
@@ -363,11 +363,6 @@ surface.onlostpointercapture = e => {
 };
 document.onkeydown = e => {
   if (e.isComposing || e.keyCode === 229) return;
-  // The open Reasoning menu handles its own keys.
-  if (e.target.matches("option")) {
-    if (e.ctrlKey || e.metaKey) e.preventDefault();
-    return;
-  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="r") {
     e.preventDefault();
     openPicker()?.close();
@@ -391,15 +386,6 @@ document.onkeydown = e => {
     return;
   }
   if (!picker.hidden) return routes.key(e);
-  if (rect && !gesture && !form.hidden && !document.body.classList.contains("clear") &&
-      e.key === "Enter" && !e.shiftKey && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault();
-    if (!e.repeat) {
-      openPicker()?.close();
-      $("#askOnce").click();
-    }
-    return;
-  }
   if (openPicker()) return openPicker().handle(e);
   if (e.key === "Escape") {
     if (e.repeat) return;
@@ -428,34 +414,28 @@ document.onkeydown = e => {
 promptBox.oninput = () => {
   inkEditedLast = false;
   $("[role=alert]").hidden = true;
-  $("#askOnce").disabled = $("#send").disabled = !promptBox.value.trim() || sending;
+  $("#send").disabled = !promptBox.value.trim() || sending;
   promptBox.style.height = "auto";
   promptBox.style.height = px(promptBox.scrollHeight);
   resetPromptScrollbar();
   layout();
 };
-form.onsubmit = e => { e.preventDefault(); submit(false); };
-$("#askOnce").onclick = () => submit(true);
-async function submit(once) {
+form.onsubmit = e => { e.preventDefault(); submit(); };
+async function submit() {
   const message = promptBox.value.trim();
   if (!ready || sending || !message || !rect || gesture) return;
   $("[role=alert]").hidden = true;
-  sending = $("#askOnce").disabled = $("#send").disabled = true;
+  sending = $("#send").disabled = true;
   try {
-    const quick = once ? quickPicker.selection() : null;
-    if (once && !quick) {
-      sending = $("#askOnce").disabled = $("#send").disabled = false;
-      return;
-    }
     const strokes = edits.filter(edit => edit.line && visibleStroke(edit.line)).map(edit => edit.line);
     const redactions = edits.filter(edit => edit.mask).map(edit => clippedMask(edit.mask)).filter(Boolean);
-    const target = quick ? {tool:toolPicker.id(),quick} : routes.selection();
+    const target = {...routes.selection(),model:modelPicker.selection()};
     await invoke("submit", {selection:{rect:bounds(),strokes,redactions,scale:sx()},message,target});
   } catch (error) {
-    sending = $("#askOnce").disabled = $("#send").disabled = false;
+    sending = $("#send").disabled = false;
     const alert = $("[role=alert]");
     alert.hidden = false;
-    alert.textContent = /Quick answer model/i.test(String(error)) ? String(error) : /refresh projects/i.test(String(error))
+    alert.textContent = /available model/i.test(String(error)) ? String(error) : /refresh projects/i.test(String(error))
       ? "Choose another destination or refresh projects from the menu."
       : "Couldn’t send the selection. Try again or capture a new area.";
     layout();
@@ -523,7 +503,7 @@ async function initialize() {
   ready = true;
   const screenBounds = canvas.getBoundingClientRect();
   await invoke("reveal", {loaded:true,viewport:[screenBounds.x,screenBounds.y,screenBounds.width,screenBounds.height,devicePixelRatio]});
-  quickPicker.start();
+  modelPicker.start();
   if (refresh) routes.refresh(tools.find(t => t.id === "t3"));
 }
 initialize().catch(async () => {

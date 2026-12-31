@@ -222,6 +222,7 @@ mod tests {
             title: "Why does it wrap?".into(),
             folder: folder.map(Into::into),
             updated: 7,
+            model: None,
         };
         let sessions = [saved("s1", None), saved("s2", Some("gone/blog"))];
         let places = Destinations::for_tool(&folders, sessions.iter());
@@ -255,6 +256,7 @@ mod tests {
         });
         let mut request = Submission {
             destination: data.resolve(Some("p".into()), None).unwrap(),
+            model: None,
             message: "Private title".into(),
             request_id: uuid::Uuid::new_v4(),
             png: vec![9].into(),

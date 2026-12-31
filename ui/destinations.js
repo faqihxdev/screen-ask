@@ -117,6 +117,7 @@ const routes = (() => {
     thread = t;
     close();
     display();
+    modelPicker.use(tool,t);
     $("form [role=alert]").hidden = true;
     layout();
   }

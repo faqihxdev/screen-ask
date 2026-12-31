@@ -42,12 +42,13 @@ section.asked { align-items:flex-end }
 .copy svg { width:14px; height:14px }
 section:hover .copy, section:last-child .copy, .copy:focus-visible { opacity:1 }
 
-form { flex:none; display:flex; align-items:flex-end; gap:6px; margin:0 11px 11px; padding:4px 4px 4px 14px; border:1px solid var(--line); border-radius:21px; background:var(--fill); cursor:text }
+form { position:relative; flex:none; margin:0 11px 11px; padding:6px 6px 6px 14px; border:1px solid var(--line); border-radius:21px; background:var(--fill); cursor:text }
 form:focus-within { border-color:#ffffff73 }
-form .scroll-area { flex:1; min-width:0 }
-textarea { display:block; width:100%; padding:6px 12px 6px 0; max-height:min(180px,35vh); outline:0; resize:none; line-height:20px; user-select:text; -webkit-user-select:text }
+form footer { display:flex; align-items:center; margin:2px 0 0 -9px }
+#modelPicker { --glass:#1d1d1df7; left:-1px; bottom:calc(100% + 8px); max-height:calc(100vh - 128px) }
+textarea { display:block; width:100%; padding:5px 12px 5px 0; max-height:min(180px,35vh); outline:0; resize:none; line-height:20px; user-select:text; -webkit-user-select:text }
 textarea::placeholder { color:var(--soft); opacity:1 }
-#send { flex:none; min-width:32px; min-height:32px; padding:0; border-radius:16px }
+#send { flex:none; margin-left:auto; min-width:32px; min-height:32px; padding:0; border-radius:16px }
 #send:disabled { background:var(--hover); color:#ffffffa6 }
 #send svg { width:16px; height:16px; stroke-width:2.3 }
 [data-resize] { position:fixed }

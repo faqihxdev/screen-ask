@@ -5,11 +5,11 @@
 <title>ScreenAsk</title>
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="capture.css">
-<link rel="stylesheet" href="quick.css">
+<link rel="stylesheet" href="model.css">
 <script defer src="common.js"></script>
 <script defer src="scrollbar.js"></script>
 <script defer src="destinations.js"></script>
-<script defer src="quick.js"></script>
+<script defer src="model.js"></script>
 <script defer src="tools.js"></script>
 <script defer src="capture.js"></script>
 <body>
@@ -42,7 +42,7 @@
 <aside id="restore" class="panel" hidden>Press <kbd>F2</kbd> or <kbd>Esc</kbd> to show controls</aside>
 <form class="panel" hidden>
   <div class="scroll-area">
-    <textarea rows="1" aria-label="Ask T3 Code" title="Enter to send · Ctrl or ⌘ Enter for Quick answer · Shift + Enter for newline" placeholder="Ask T3 about this selection…" spellcheck="true"></textarea>
+    <textarea rows="1" aria-label="Ask T3 Code" title="Enter to send · Shift + Enter for newline" placeholder="Ask T3 about this selection…" spellcheck="true"></textarea>
   </div>
   <footer>
     <button id="tool" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="toolPicker" aria-keyshortcuts="Control+t Meta+t" hidden>
@@ -54,15 +54,8 @@
       <span>Scratch</span><svg class="chevron"><path d="m7 10 5 5 5-5"/></svg>
     </button>
     <button id="resume" type="button" aria-keyshortcuts="Control+r Meta+r" hidden><svg><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg><span></span></button>
-    <div id="quick">
-      <button id="askOnce" type="button" aria-keyshortcuts="Control+Enter Meta+Enter" title="Quick answer in Scratch (Ctrl or ⌘ Enter)" disabled>
-        <svg><path d="M14 2 4 14h7l-1 8 10-12h-7Z"/></svg><span>Quick answer</span>
-      </button>
-      <span class="divider"></span>
-      <button id="chooseModel" type="button" aria-label="Quick answer settings" title="Quick answer settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelPicker">
-        <svg><path d="m7 10 5 5 5-5"/></svg>
-      </button>
-    </div>
+    <span class="spring"></span>
+    <button id="model" type="button"></button>
     <button id="send" type="submit" disabled aria-label="Send to T3 Code (Enter)" title="Send (Enter)"><svg><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
   </footer>
   <div id="route" role="status" hidden></div>
@@ -80,19 +73,6 @@
     <div id="pickerHint">↑ ↓ Navigate · Enter Choose · → Browse project</div>
   </section>
   <section id="toolPicker" class="panel" role="menu" aria-label="Choose tool" hidden></section>
-  <section id="modelPicker" class="panel" role="dialog" aria-label="Quick answer settings" hidden>
-    <div class="search">
-      <svg><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-2 5 6 6"/></svg>
-      <input id="findModel" type="search" placeholder="Search quick answer models" aria-label="Search quick answer models" autocomplete="off" maxlength="64">
-      <button id="closeModels" type="button" aria-label="Close settings" title="Close (Esc)"><svg><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-    </div>
-    <div class="scroll-area"><div id="models" aria-label="Models"></div></div>
-    <div id="settings">
-      <div id="currentModel"></div>
-      <label>Reasoning<select id="effort"></select></label>
-      <button type="button" id="fast" role="switch" aria-checked="false"><span>Priority</span><i></i></button>
-    </div>
-  </section>
   <div role="alert" hidden></div>
 </form>
 </body></html>

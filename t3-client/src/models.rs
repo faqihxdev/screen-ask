@@ -1,14 +1,16 @@
-use crate::{Client, Launch};
+use crate::{Client, rpc::field};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-#[derive(Deserialize, Serialize, Clone)]
+/// A model and how it runs, such as its reasoning and speed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuickModel {
+pub struct ModelChoice {
     pub instance_id: String,
     pub model: String,
+    #[serde(default)]
     pub options: BTreeMap<String, Value>,
 }
 
@@ -23,10 +25,10 @@ pub struct Model {
 }
 
 impl Model {
-    pub fn accepts(&self, selection: &QuickModel) -> bool {
-        self.instance == selection.instance_id
-            && self.id == selection.model
-            && selection.options.iter().all(|(key, value)| {
+    pub fn accepts(&self, choice: &ModelChoice) -> bool {
+        self.instance == choice.instance_id
+            && self.id == choice.model
+            && choice.options.iter().all(|(key, value)| {
                 self.options.iter().any(|opt| {
                     opt["id"] == *key
                         && opt["values"]
@@ -50,6 +52,10 @@ impl Client {
             let Some(instance) = provider["providerInstanceId"].as_str() else {
                 continue;
             };
+            // Not every provider in the list is turned on.
+            if provider["canRunChildTask"] == false {
+                continue;
+            }
             for model in provider["models"].as_array().into_iter().flatten() {
                 let Some(id) = model["id"].as_str() else {
                     continue;
@@ -85,81 +91,26 @@ impl Client {
         Ok(models)
     }
 
-    pub fn settle_answer(&mut self, launch: &Launch) -> Result<bool> {
-        let data = self.tool(
-            "t3_thread_read",
-            json!({"threadId":launch.thread_id,"limit":1,"maxCharsPerItem":600}),
-        )?;
-        if !can_settle(&data["thread"], launch) {
-            return Ok(false);
-        }
-        self.organize(launch, "settle")?;
-        Ok(true)
+    /// The model a thread runs with now.
+    pub fn model(&mut self, thread: &str) -> Result<ModelChoice> {
+        let reply = self.tool("t3_thread_configure", json!({"threadId":thread}))?;
+        let model = &reply["modelSelection"];
+        let options = model["options"].as_array().into_iter().flatten();
+        Ok(ModelChoice {
+            instance_id: field(model, "instanceId")?.into(),
+            model: field(model, "model")?.into(),
+            options: options
+                .filter_map(|o| Some((o["id"].as_str()?.to_owned(), o["value"].clone())))
+                .collect(),
+        })
     }
 
-    pub fn reopen_answer(&mut self, launch: &Launch) -> Result<()> {
-        self.organize(launch, "unsettle")
-    }
-
-    fn organize(&mut self, launch: &Launch, action: &str) -> Result<()> {
+    /// Changes a thread's model from its next message on.
+    pub fn set_model(&mut self, thread: &str, model: &ModelChoice) -> Result<()> {
         self.call(
-            "t3_thread_organize",
-            json!({"threadId":launch.thread_id,"action":action}),
+            "t3_thread_configure",
+            json!({"threadId":thread,"modelSelection":model}),
         )?;
         Ok(())
-    }
-}
-
-// A user may have continued or pinned the conversation during reply retrieval.
-fn can_settle(t: &Value, launch: &Launch) -> bool {
-    t["threadId"] == launch.thread_id
-        && t["latestRunId"] == launch.run_id
-        && t["status"] == "completed"
-        && t["activeRunId"].is_null()
-        && t["pendingRequestCount"] == 0
-        && t["pendingBackgroundTasks"]
-            .as_array()
-            .is_none_or(Vec::is_empty)
-        && t["pendingQuestionRequestIds"]
-            .as_array()
-            .is_none_or(Vec::is_empty)
-        && ![
-            "archived",
-            "snoozed",
-            "pinned",
-            "settled",
-            "blockedOnThreadWait",
-        ]
-        .iter()
-        .any(|k| t[*k] == true)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn protects_active_or_changed_threads() {
-        let launch = Launch {
-            thread_id: "t".into(),
-            run_id: "r".into(),
-            link: None,
-        };
-        let t =
-            json!({"threadId":"t","status":"completed","latestRunId":"r","pendingRequestCount":0});
-        assert!(can_settle(&t, &launch));
-        for (k, v) in [
-            ("threadId", json!("other")),
-            ("latestRunId", json!("new")),
-            ("status", json!("waiting")),
-            ("activeRunId", json!("busy")),
-            ("pendingBackgroundTasks", json!([{}])),
-            ("pendingRequestCount", json!(1)),
-            ("pinned", json!(true)),
-            ("archived", json!(true)),
-        ] {
-            let mut changed = t.clone();
-            changed[k] = v;
-            assert!(!can_settle(&changed, &launch));
-        }
     }
 }

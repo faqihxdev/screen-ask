@@ -60,7 +60,7 @@ fn main() -> Result<()> {
         redactions: vec![],
         scale: 1.,
     })?;
-    let launch=client.launch(&Submission{destination:Destination::New(None),message:"Read the four digits in the generated test image. Reply with just those digits. Do not use tools or change anything.".into(),png:png.into(),request_id:Uuid::new_v4()})?;
+    let launch=client.launch(&Submission{destination:Destination::New(None),model:None,message:"Read the four digits in the generated test image. Reply with just those digits. Do not use tools or change anything.".into(),png:png.into(),request_id:Uuid::new_v4()})?;
     println!(
         "Thread {} run {} link {:?}",
         launch.thread_id, launch.run_id, launch.link

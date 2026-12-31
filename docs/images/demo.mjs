@@ -56,9 +56,9 @@ async function record() {
     const shot = (name, run) => scene(join(scratch, name), run);
 
     await shot("spot", async ({ move, wait }) => {
-      await wait(0.45);
-      await move([total.x + 40, total.y + 50], 0.7);
-      await wait(0.5);
+      await wait(0.3);
+      await move([total.x + 40, total.y + 50], 0.6);
+      await wait(0.3);
     });
 
     await shot("select", async ({ page, move, wait, time }) => {
@@ -91,14 +91,22 @@ async function record() {
       await wait(0.25);
     });
 
-    await shot("agent", async ({ click, wait }) => {
+    await shot("agent", async ({ page, click, wait }) => {
       await click(card.locator("#tool"), 0.55);
-      await wait(0.35);
-      await click(card.locator('[data-tool="claude"]'), 0.4);
       await wait(0.2);
+      await click(card.locator('[data-tool="claude"]'), 0.4);
+      await wait(0.1);
       await click(card.locator("#project"), 0.35);
-      await wait(0.35);
+      await wait(0.2);
       await click(card.locator("[role=option]", { hasText: "Last used" }), 0.4);
+      await wait(0.1);
+      await click(card.locator("#model"), 0.45);
+      await wait(0.1);
+      await click(card.locator("#models button", { hasText: "Opus" }), 0.4);
+      await wait(0.15);
+      await click(card.locator("[data-level=high]"), 0.35);
+      await wait(0.2);
+      await page.keyboard.press("Escape");
       await wait(0.25);
     });
 
@@ -106,7 +114,7 @@ async function record() {
       const away = move([930, 640], 0.5);
       await type("Why does the discount make the total go up?", 28);
       await away;
-      await wait(0.4);
+      await wait(0.2);
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => app.chatReady);
       await wait(0.15);
@@ -115,7 +123,7 @@ async function record() {
     await shot("reply", async ({ page, wait }) => {
       await wait(0.2);
       await page.evaluate(() => app.explain());
-      await wait(1.1);
+      await wait(0.9);
     });
 
     await shot("follow-up", async ({ page, type, wait }) => {
@@ -125,7 +133,7 @@ async function record() {
       await page.keyboard.press("Enter");
       await wait(0.15);
       await page.evaluate(() => app.fix());
-      await wait(1.8);
+      await wait(1.5);
     });
   } finally {
     await browser.close();

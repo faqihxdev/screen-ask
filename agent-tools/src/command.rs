@@ -37,6 +37,8 @@ pub fn run(request: &Request, sink: &mut dyn FnMut(Event)) -> Result<Reply> {
             ("{folder}", Some(path(&folder))),
             ("{session}", request.session.map(str::to_owned)),
             ("{model}", request.model.map(str::to_owned)),
+            ("{effort}", request.effort.map(str::to_owned)),
+            ("{speed}", request.speed.map(str::to_owned)),
         ],
     );
     let mut command = command(&args)?;
@@ -511,6 +513,8 @@ mod tests {
             ("{folder}", Some("/work".into())),
             ("{session}", Some("s1".into())),
             ("{model}", model.map(str::to_owned)),
+            ("{effort}", model.map(|_| "high".into())),
+            ("{speed}", model.map(|_| "priority".into())),
         ]
     }
 
@@ -564,7 +568,26 @@ mod tests {
             let args = expand(&preset(id).unwrap().resume.unwrap(), &values(None, None));
             assert_eq!(args.last().unwrap(), "Fix {image}\n- now", "{id}");
             assert!(args.contains(&"s1".to_owned()), "{id}");
-            assert!(!args.iter().any(|arg| arg.contains("model")), "{id}");
+            for flag in ["model", "effort", "tier"] {
+                assert!(!args.iter().any(|arg| arg.contains(flag)), "{id}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_chosen_model_comes_with_its_reasoning_and_speed() {
+        let values = values(None, Some("m"));
+        let codex = preset("codex").unwrap();
+        let start = "codex exec --json --skip-git-repo-check -m m --effort high";
+        let args = expand(&codex.new, &values).join(" ");
+        assert!(args.starts_with(&format!("{start} --service-tier priority -- ")));
+        // Codex keeps the speed a session started with and refuses the flag here.
+        let args = expand(&codex.resume.unwrap(), &values).join(" ");
+        assert!(args.starts_with(&start.replace("exec", "exec resume")) && !args.contains("tier"));
+        let claude = preset("claude").unwrap();
+        for command in [claude.new, claude.resume.unwrap()] {
+            let args = expand(&command, &values).join(" ");
+            assert!(args.contains(" --model m --effort high -- "), "{args}");
         }
     }
 

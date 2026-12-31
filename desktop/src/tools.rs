@@ -10,8 +10,9 @@ use crate::{
 };
 use agent_tools::{Reply, Request, Settings, Status, Tool};
 use anyhow::Context;
+use serde_json::json;
 use std::path::PathBuf;
-use t3_client::{Destination, Model, QuickModel};
+use t3_client::{Destination, Model, ModelChoice};
 use tauri::{AppHandle, Manager};
 
 pub const T3: &str = "t3";
@@ -31,7 +32,7 @@ pub struct Choice {
     id: String,
     name: String,
     directory: Destinations,
-    /// None when the models have to be asked for.
+    /// None when they have to be asked for. Empty when there is nothing to choose.
     models: Option<Vec<Model>>,
 }
 
@@ -41,7 +42,8 @@ pub struct Target {
     pub tool: String,
     pub project: Option<String>,
     pub thread: Option<String>,
-    pub quick: Option<QuickModel>,
+    /// None leaves it to the tool, or to the session that gets a reply.
+    pub model: Option<ModelChoice>,
 }
 
 impl Card {
@@ -61,6 +63,11 @@ impl Card {
             title: "Why does this wrap?".into(),
             folder: Some("code/site".into()),
             updated: sessions::now(),
+            model: Some(ModelChoice {
+                instance_id: "claude".into(),
+                model: "opus".into(),
+                options: [("effort".into(), "high".into())].into(),
+            }),
         };
         let state = app.state::<State>();
         state.sessions.lock().unwrap().put(session, None);
@@ -128,58 +135,86 @@ impl Card {
             session: None,
             link: None,
             title: t3_client::title(message),
-            quick: None,
+            model: None,
         };
-        if let Some(quick) = target.quick {
-            if !models(tool).iter().any(|m| m.accepts(&quick)) {
-                return Err("Choose an available Quick answer model.".into());
-            }
-            command.quick = Some(quick.model);
-            return Ok(command);
+        if target.model.is_some_and(|model| !offers(tool, &model)) {
+            return Err("Choose an available model.".into());
         }
         let folder = match self
             .places(app, tool)
             .resolve(target.project, target.thread)?
         {
             Destination::Reply(thread) => {
+                command.model = session_model(app, &tool.id, &thread.id);
                 command.session = Some(thread.id);
                 command.title = thread.title;
                 thread.project
             }
             Destination::New(project) => project,
-            Destination::Quick(_) => None,
         };
         command.folder = folder.map(|p| p.id.into());
         Ok(command)
     }
 }
 
-/// A tool without a list of models has one entry, its own default.
-fn models(tool: &Tool) -> Vec<Model> {
-    let default = tool.models.is_empty().then(String::new);
-    default
-        .iter()
-        .chain(&tool.models)
-        .map(|id| Model {
+const EFFORT: &str = "effort";
+const SPEED: &str = "serviceTier";
+
+/// A tool's models in the shape of T3's, so the picker treats both alike.
+pub fn models(tool: &Tool) -> Vec<Model> {
+    let resume = tool.resume.iter().flatten();
+    // Codex keeps the speed a session started with.
+    let fixed = !resume.into_iter().any(|arg| arg.contains("{speed}"));
+    let model = |model: agent_tools::Model| {
+        let mut options = Vec::new();
+        if !model.efforts.is_empty() {
+            options.push(json!({"id": EFFORT, "values": model.efforts, "default": model.effort}));
+        }
+        if model.fast {
+            let values = agent_tools::SPEEDS;
+            options
+                .push(json!({"id": SPEED, "values": values, "default": values[0], "fixed": fixed}));
+        }
+        Model {
             instance: tool.id.clone(),
             provider: tool.name.clone(),
-            id: id.clone(),
-            label: label(id),
+            label: model.name.unwrap_or_else(|| model.id.clone()),
+            id: model.id,
             favorite: false,
-            options: Vec::new(),
-        })
-        .collect()
+            options,
+        }
+    };
+    agent_tools::models(tool).into_iter().map(model).collect()
 }
 
-/// Aliases such as `sonnet` read as names. Versioned ids stay as they are.
-fn label(model: &str) -> String {
-    match model.chars().next() {
-        None => "Default model".into(),
-        Some(first) if model.chars().all(|c| c.is_ascii_lowercase()) => {
-            format!("{}{}", first.to_ascii_uppercase(), &model[1..])
-        }
-        Some(_) => model.into(),
-    }
+/// Checks what a page picked.
+pub fn offers(tool: &Tool, choice: &ModelChoice) -> bool {
+    models(tool).iter().any(|model| model.accepts(choice))
+}
+
+pub fn session_model(app: &AppHandle, tool: &str, session: &str) -> Option<ModelChoice> {
+    let state = app.state::<State>();
+    let sessions = state.sessions.lock().unwrap();
+    let saved = sessions.of(tool).find(|saved| saved.session == session)?;
+    saved.model.clone()
+}
+
+/// Stands in for T3's models in `--check-ui`.
+pub fn sample_models() -> Vec<Model> {
+    let model = |instance: &str, id: &str, options| Model {
+        instance: instance.into(),
+        provider: instance.into(),
+        id: id.into(),
+        label: id.into(),
+        favorite: false,
+        options,
+    };
+    let effort = json!({"id": "effort", "values": ["low", "high"], "default": "low"});
+    let speed = json!({"id": SPEED, "values": ["default", "priority"], "default": "default"});
+    vec![
+        model("codex", "gpt-6.3-astra", vec![effort.clone(), speed]),
+        model("claudeAgent", "claude-opus-5-5", vec![effort]),
+    ]
 }
 
 /// A session of a tool that runs as a command.
@@ -191,8 +226,8 @@ pub struct Command {
     session: Option<String>,
     link: Option<String>,
     pub title: String,
-    /// The Quick answer model. Empty is the tool's default.
-    quick: Option<String>,
+    /// What the session ran with last. None is the tool's default.
+    pub model: Option<ModelChoice>,
 }
 
 impl Command {
@@ -201,20 +236,20 @@ impl Command {
         let stopped = |err: anyhow::Error| Failure::Stopped(format!("{err:#}"));
         let image = ask.png().map(|png| record::store(app, png)).transpose();
         let image = image.map_err(stopped)?;
+        self.model = ask.model.clone().or(self.model.take());
         sink(Event::Delivered(Session::Tool(Box::new(self.clone()))));
         self.history(app, sink);
-        let prompt = if image.is_some() && self.quick.is_some() {
-            t3_client::quick_prompt(&ask.text)
-        } else {
-            ask.text.clone()
-        };
+        let model = self.model.as_ref();
+        let option = |id| model.and_then(|model| model.options.get(id)?.as_str());
         let request = Request {
             tool: &self.tool,
             folder: self.folder.as_deref(),
             session: self.session.as_deref(),
-            prompt: &prompt,
+            prompt: &ask.text,
             image: image.as_deref(),
-            model: self.quick.as_deref().filter(|model| !model.is_empty()),
+            model: model.map(|model| &*model.model),
+            effort: option(EFFORT),
+            speed: option(SPEED),
         };
         let result = agent_tools::run(&request, &mut |event| {
             sink(match event {
@@ -291,13 +326,14 @@ impl Command {
         if let Some(session) = reply.session {
             let before = self.key();
             let old = self.session.replace(session.clone());
-            if self.quick.is_none() && self.tool.resume.is_some() {
+            if self.tool.resume.is_some() {
                 let saved = Saved {
                     tool: self.tool.id.clone(),
                     session,
                     title: self.title.clone(),
                     folder: self.folder.clone(),
                     updated: sessions::now(),
+                    model: self.model.clone(),
                 };
                 let turn = record::Turn {
                     ask: ask.text.clone(),
@@ -324,11 +360,11 @@ impl Command {
 
     pub fn place(&self) -> String {
         let folder = self.folder.as_deref().map(destinations::name);
-        let place = match &self.quick {
-            Some(model) => label(model),
-            None => folder.unwrap_or("Scratch".into()),
-        };
-        format!("{} · {place}", self.tool.name)
+        format!(
+            "{} · {}",
+            self.tool.name,
+            folder.unwrap_or("Scratch".into())
+        )
     }
 
     pub fn status(&self, status: &str) -> String {
@@ -390,7 +426,7 @@ mod tests {
             session: None,
             link: None,
             title: String::new(),
-            quick: None,
+            model: None,
         }
     }
 
@@ -414,16 +450,17 @@ mod tests {
     }
 
     #[test]
-    fn quick_answers_offer_the_default_model_when_none_are_listed() {
-        let mut tool = command(serde_json::json!({"new": ["x"]})).tool;
-        let list = |tool: &Tool| {
-            models(tool)
-                .into_iter()
-                .map(|m| m.label)
-                .collect::<Vec<_>>()
+    fn a_choice_has_to_be_one_the_tool_offers() {
+        let tool = command(json!({"new": ["x", "{model}"], "models": ["sonnet"]})).tool;
+        let choice = |instance: &str, model: &str| ModelChoice {
+            instance_id: instance.into(),
+            model: model.into(),
+            options: Default::default(),
         };
-        assert_eq!(list(&tool), ["Default model"]);
-        tool.models = vec!["sonnet".into(), "gpt-6.3-astra".into()];
-        assert_eq!(list(&tool), ["Sonnet", "gpt-6.3-astra"]);
+        assert!(offers(&tool, &choice("x", "sonnet")));
+        assert!(!offers(&tool, &choice("x", "--yolo")) && !offers(&tool, &choice("y", "sonnet")));
+        let mut hard = choice("x", "sonnet");
+        hard.options.insert(EFFORT.into(), "high".into());
+        assert!(!offers(&tool, &hard));
     }
 }
