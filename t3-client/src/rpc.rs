@@ -48,7 +48,7 @@ fn upload_url(origin: &Url, path: &str) -> Result<Url> {
 
 impl Client {
     pub fn paired() -> bool {
-        store::read().is_some()
+        store::stored()
     }
     pub fn installed() -> bool {
         store::cli().is_file()
@@ -81,9 +81,7 @@ impl Client {
         client.token = if connect {
             pairing::connect(&client)?
         } else {
-            previous
-                .clone()
-                .context("Connect from the ScreenAsk menu.")?
+            previous.clone().context(crate::Unreadable)?
         };
         let hello=client.rpc("initialize",json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ScreenAsk","version":"0.1.0"}}))?;
         client.version = Some(field(&hello, "protocolVersion")?.into());
