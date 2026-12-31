@@ -136,16 +136,14 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                     );
                 }
             }
-            "open" => {
-                let link = app
-                    .state::<State>()
-                    .destinations
-                    .lock()
-                    .unwrap()
-                    .latest()
-                    .and_then(|t| t.link.clone());
-                delivery::open(app, link);
-            }
+            "open" => worker(app, |app| {
+                let state = app.state::<State>();
+                let latest = state.destinations.lock().unwrap().latest().cloned();
+                match latest {
+                    Some(thread) => chat::open_thread(&app, &thread.id, thread.link),
+                    None => delivery::open(&app, None),
+                }
+            }),
             "login" => {
                 let checked = app.state::<Controls>().login.is_checked().ok();
                 if start_at_login(app, checked).is_err() {

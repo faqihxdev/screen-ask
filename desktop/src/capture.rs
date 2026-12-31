@@ -429,7 +429,10 @@ pub async fn thread_model(
         return Err("Invalid window".into());
     }
     if tool != tools::T3 {
-        return Ok(tools::session_model(&app, &tool, &thread));
+        let state = app.state::<State>();
+        let frame = state.frame.lock().unwrap();
+        let card = &frame.as_ref().ok_or("Capture closed.")?.card;
+        return Ok(card.session_model(&app, &tool, &thread));
     }
     if crate::smoke_test() {
         return Err("Unavailable".into());

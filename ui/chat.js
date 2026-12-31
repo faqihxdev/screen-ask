@@ -37,11 +37,17 @@ window.refreshChat = async () => {
 function pickModel(model) {
   picks++;
   unsent++;
-  picking = picking.then(() => invoke("chat_model",{model})).catch(() => {}).then(() => {
+  picking = picking.then(() => invoke("chat_model",{model})).then(() => true,() => false).then(taken => {
     picks++;
     unsent--;
     window.refreshChat();
+    return taken;
   });
+}
+// A question never goes out with another model than the one just picked.
+async function dispatch(command,args) {
+  if (unsent && !await picking) throw new Error("Model unavailable");
+  return invoke(command,args);
 }
 
 function draw(chat) {
@@ -93,7 +99,7 @@ function message(id,agent) {
   row.again = add(row.note,"button");
   row.again.onclick = () => {
     row.again.disabled = true;
-    invoke("chat_retry",{id}).catch(() => { row.again.disabled = false; });
+    dispatch("chat_retry",{id}).catch(() => { row.again.disabled = false; });
   };
   row.copy = add(said,"button","copy");
   row.copy.innerHTML = COPY;
@@ -185,8 +191,7 @@ async function submit() {
   update();
   pinned = true;
   try {
-    await picking;
-    await invoke("chat_send",{message});
+    await dispatch("chat_send",{message});
   } catch {
     box.value = message + box.value;
     update();

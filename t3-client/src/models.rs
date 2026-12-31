@@ -25,17 +25,20 @@ pub struct Model {
 }
 
 impl Model {
+    pub fn is(&self, choice: &ModelChoice) -> bool {
+        self.instance == choice.instance_id && self.id == choice.model
+    }
+
+    pub fn takes(&self, option: &str, value: &Value) -> bool {
+        self.options.iter().any(|known| {
+            let values = known["values"].as_array();
+            known["id"] == *option && values.is_some_and(|values| values.contains(value))
+        })
+    }
+
     pub fn accepts(&self, choice: &ModelChoice) -> bool {
-        self.instance == choice.instance_id
-            && self.id == choice.model
-            && choice.options.iter().all(|(key, value)| {
-                self.options.iter().any(|opt| {
-                    opt["id"] == *key
-                        && opt["values"]
-                            .as_array()
-                            .is_some_and(|values| values.contains(value))
-                })
-            })
+        let mut options = choice.options.iter();
+        self.is(choice) && options.all(|(option, value)| self.takes(option, value))
     }
 }
 

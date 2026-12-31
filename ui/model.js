@@ -58,7 +58,8 @@ const modelPicker = (() => {
   function optionsOf(entry) {
     const same = choice && keyOf(choice) === key(entry);
     const before = same ? choice.options : prefs.options[key(entry)] || {};
-    const options = same ? {...before} : {};
+    // A thread can have more options than the menu shows. A command takes only those listed.
+    const options = same && !tool.models ? {...before} : {};
     for (const {id,values,default:usual,fixed} of entry.options) {
       const value = fixed && session ? choice?.options[id] : [before[id],usual].find(v => values.includes(v));
       if (value != null) options[id] = value;
@@ -187,7 +188,10 @@ const modelPicker = (() => {
     session = !!thread;
     picked = false;
     choice = thread ? null : prefs.tools[tool.id] || null;
-    if (!session && choice && tool.models && !entryOf(choice)) choice = null;
+    if (choice && tool.models) {
+      const entry = entryOf(choice);
+      choice = entry ? {...choice,options:optionsOf(entry)} : null;
+    }
     const use = ++uses;
     if (thread) invoke("thread_model",{tool:tool.id,thread:thread.id}).then(model => {
       if (use !== uses || picked) return;
@@ -217,7 +221,9 @@ const modelPicker = (() => {
     if (stale()) return;
     if (q && !tool.models) {
       try {
-        for (const m of await invoke("models",{search:q})) if (!tool.catalog.has(key(m))) tool.catalog.set(key(m),m);
+        const found = await invoke("models",{search:q});
+        if (stale()) return;
+        for (const m of found) if (!tool.catalog.has(key(m))) tool.catalog.set(key(m),m);
       } catch {}
       if (stale()) return;
     }

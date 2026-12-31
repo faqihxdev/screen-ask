@@ -38,12 +38,17 @@ pub fn models(tool: &Tool) -> Vec<Model> {
         tool.models.iter().map(model).collect()
     };
     // Settings can replace a command with one that leaves these out.
-    let takes = |placeholder: &str| tool.new.iter().any(|arg| arg.contains(placeholder));
+    let takes =
+        |args: &[String], placeholder: &str| args.iter().any(|arg| arg.contains(placeholder));
+    let mut commands = [Some(&tool.new), tool.resume.as_ref()]
+        .into_iter()
+        .flatten();
+    let thinks = commands.all(|args| takes(args, "{effort}"));
     for model in &mut models {
-        if !takes("{effort}") {
+        if !thinks {
             model.efforts.clear();
         }
-        model.fast &= takes("{speed}");
+        model.fast &= takes(&tool.new, "{speed}");
     }
     models
 }
@@ -136,7 +141,11 @@ mod tests {
     fn a_replaced_command_offers_only_what_it_takes() {
         let mut claude = preset("claude").unwrap();
         assert!(models(&claude).iter().all(|model| model.efforts.len() == 5));
-        claude.new = vec!["claude".into(), "{prompt}".into()];
+        let command = vec!["claude".into(), "{prompt}".into()];
+        let resume = claude.resume.replace(command.clone());
+        assert!(models(&claude).iter().all(|model| model.efforts.is_empty()));
+        claude.resume = resume;
+        claude.new = command;
         assert!(models(&claude).iter().all(|model| model.efforts.is_empty()));
         assert_eq!(models(&claude).len(), 4);
     }

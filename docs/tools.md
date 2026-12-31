@@ -78,7 +78,7 @@ ScreenAsk reads it again before each capture, so changes apply without a restart
 | `resume` | Command that continues one. Without it, replies have no reply box and the capture card lists no sessions |
 | `open` | Command that opens a session in the tool's own terminal or app. ScreenAsk opens a terminal only for the built-in commands, so start one here if the tool needs it |
 | `output` | `text`, `jsonl`, `claude`, `codex` or `antigravity` |
-| `models` | Models to choose from, passed as `{model}`. Without it, the tool uses its own default. For Claude Code and Codex it replaces the built-in list |
+| `models` | Models to choose from, passed as `{model}`, which belongs in `resume` too. Without `models`, the tool uses its own default. For Claude Code and Codex it replaces the built-in list |
 
 Commands are arrays, run without a shell, in the chosen folder. On Windows, npm and Scoop launchers work because ScreenAsk starts the program behind them. Other `.cmd` and `.bat` files are refused, because they can run parts of your question as commands. Use the program itself or a PowerShell script.
 

@@ -120,6 +120,11 @@ impl Card {
         Destinations::for_tool(&self.folders, sessions)
     }
 
+    pub fn session_model(&self, app: &AppHandle, tool: &str, session: &str) -> Option<ModelChoice> {
+        let tool = self.tools.iter().find(|t| t.id == tool)?;
+        session_model(app, tool, session)
+    }
+
     /// Checks what the page picked against what it was offered.
     pub fn command(
         &self,
@@ -145,7 +150,7 @@ impl Card {
             .resolve(target.project, target.thread)?
         {
             Destination::Reply(thread) => {
-                command.model = session_model(app, &tool.id, &thread.id);
+                command.model = session_model(app, tool, &thread.id);
                 command.session = Some(thread.id);
                 command.title = thread.title;
                 thread.project
@@ -192,11 +197,22 @@ pub fn offers(tool: &Tool, choice: &ModelChoice) -> bool {
     models(tool).iter().any(|model| model.accepts(choice))
 }
 
-pub fn session_model(app: &AppHandle, tool: &str, session: &str) -> Option<ModelChoice> {
+/// The choice without what the tool's commands no longer take. None when the model is gone.
+pub fn fit(tool: &Tool, mut choice: ModelChoice) -> Option<ModelChoice> {
+    let models = models(tool);
+    let model = models.iter().find(|model| model.is(&choice))?;
+    choice
+        .options
+        .retain(|option, value| model.takes(option, value));
+    Some(choice)
+}
+
+fn session_model(app: &AppHandle, tool: &Tool, session: &str) -> Option<ModelChoice> {
     let state = app.state::<State>();
     let sessions = state.sessions.lock().unwrap();
-    let saved = sessions.of(tool).find(|saved| saved.session == session)?;
-    saved.model.clone()
+    let saved = sessions.of(&tool.id).find(|s| s.session == session)?;
+    let model = saved.model.clone()?;
+    Some(fit(tool, model.clone()).unwrap_or(model))
 }
 
 /// Stands in for T3's models in `--check-ui`.
@@ -462,5 +478,7 @@ mod tests {
         let mut hard = choice("x", "sonnet");
         hard.options.insert(EFFORT.into(), "high".into());
         assert!(!offers(&tool, &hard));
+        assert_eq!(fit(&tool, hard), Some(choice("x", "sonnet")));
+        assert_eq!(fit(&tool, choice("x", "gone")), None);
     }
 }
