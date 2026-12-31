@@ -1,6 +1,6 @@
 //! Chat windows, and the work that waits for the replies they show.
 use crate::{
-    State, capture, delivery, glass, is_active, markdown,
+    State, capture, delivery, focus, glass, is_active, markdown,
     menu::Controls,
     notice::{self, Notice},
     session::{Ask, Done, Event, Failure, Image, Message, Session},
@@ -751,6 +751,7 @@ fn open(app: &AppHandle, chat: &Arc<Chat>, monitor: Option<&Monitor>) -> Result<
         WindowEvent::Destroyed => {
             let label = chat.label.clone();
             worker(&app, move |app| tidy(&app, Some(&label)));
+            focus::back(&app);
         }
         _ => (),
     });

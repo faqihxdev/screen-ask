@@ -31,7 +31,7 @@ windows-numerics = "0.3.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAppearance","NSGraphics","NSResponder","NSView","NSVisualEffectView","objc2-quartz-core"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAppearance","NSApplication","NSGraphics","NSResponder","NSRunningApplication","NSView","NSVisualEffectView","NSWindow","NSWorkspace","objc2-quartz-core"] }
 
 [build-dependencies]
 tauri-build = "2"

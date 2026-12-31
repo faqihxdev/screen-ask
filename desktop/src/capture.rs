@@ -1,5 +1,5 @@
 use crate::{
-    State, chat, delivery, notice, record,
+    State, chat, delivery, focus, notice, record,
     session::{Ask, Session},
     sessions, settings,
     tools::{self, Card, Choice, Target},
@@ -26,6 +26,8 @@ pub struct Frozen {
     models: Vec<Model>,
     display: Display,
     card: Card,
+    /// Another app was in use, so it gets the keyboard back.
+    borrowed: bool,
 }
 
 pub struct Area {
@@ -105,11 +107,15 @@ fn popups(app: &AppHandle, show: bool) -> bool {
 }
 fn finish(app: &AppHandle) {
     let state = app.state::<State>();
-    state.frame.lock().unwrap().take();
+    let unsent = state.frame.lock().unwrap().take();
     state.active.store(false, Ordering::SeqCst);
     popups(app, true);
     chat::resume(app);
     notice::resume(app);
+    // After a capture is sent, its chat takes the keyboard.
+    if unsent.is_some_and(|frame| frame.borrowed) {
+        focus::back(app);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -169,6 +175,7 @@ pub fn open_overlay(
         models: Vec::new(),
         display,
         card,
+        borrowed: !focus::active(),
     });
     let window = crate::awake(WebviewWindowBuilder::new(
         app,
@@ -454,10 +461,13 @@ pub async fn submit(
     let _ = window.destroy();
     worker(&app, move |app| match frame.image.encode(selection) {
         Ok(png) => chat::send(&app, session, Ask::new(message, Some(png)), &frame.monitor),
-        Err(_) => notice::show(
-            &app,
-            notice::Notice::plain("Couldn’t prepare this image", "Select the area again."),
-        ),
+        Err(_) => {
+            notice::show(
+                &app,
+                notice::Notice::plain("Couldn’t prepare this image", "Select the area again."),
+            );
+            focus::back(&app);
+        }
     });
     Ok(())
 }
