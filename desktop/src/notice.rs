@@ -2,7 +2,7 @@
 use crate::{
     State,
     chat::{self, Chat},
-    delivery, is_active, worker,
+    delivery, focus, is_active, worker,
 };
 use std::{collections::VecDeque, sync::Arc};
 use tauri::{
@@ -347,6 +347,8 @@ fn advance(app: &AppHandle) {
             Action::Update => crate::update::run(app),
             Action::None => (),
         }
+    } else {
+        focus::back(app);
     }
     resume(app);
 }

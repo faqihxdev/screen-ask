@@ -1,4 +1,4 @@
-use crate::{State, capture, delivery, glass, menu, notice, worker};
+use crate::{State, capture, delivery, focus, glass, menu, notice, worker};
 use agent_tools::Settings;
 use anyhow::Context;
 use std::{
@@ -138,6 +138,12 @@ pub fn create(app: &AppHandle) -> anyhow::Result<()> {
     window.set_position(corner)?;
     #[cfg(target_os = "macos")]
     window.set_position(corner.to_logical::<f64>(monitor.scale_factor()))?;
+    let app = app.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            focus::back(&app);
+        }
+    });
     Ok(())
 }
 

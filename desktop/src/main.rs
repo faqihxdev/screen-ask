@@ -5,6 +5,7 @@ mod chat;
 mod check_tool;
 mod delivery;
 mod destinations;
+mod focus;
 mod glass;
 mod icon;
 mod linger;
