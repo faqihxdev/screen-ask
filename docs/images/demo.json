@@ -1,0 +1,53 @@
+{
+  "size": [1600, 892],
+  "bar": { "height": 68, "fontSize": 29 },
+  "scenes": [
+    {
+      "frames": "spot",
+      "caption": "Something on your screen looks wrong"
+    },
+    {
+      "frames": "select",
+      "caption": "Press a shortcut and drag a box",
+      "camera": [{ "at": 0.2, "over": 0.8, "focus": [690, 259], "zoom": 1.35 }]
+    },
+    {
+      "frames": "circle",
+      "caption": "Circle the problem",
+      "camera": [{ "at": 0, "focus": [690, 259], "zoom": 1.35 }]
+    },
+    {
+      "frames": "agent",
+      "caption": "Pick your agent and project",
+      "camera": [
+        { "at": 0, "focus": [690, 259], "zoom": 1.35 },
+        { "at": 0, "over": 0.6, "focus": [690, 345], "zoom": 1.35 }
+      ]
+    },
+    {
+      "frames": "question",
+      "caption": "Ask your question",
+      "camera": [
+        { "at": 0, "focus": [690, 345], "zoom": 1.35 },
+        { "at": 0, "over": 0.7, "focus": [690, 400], "zoom": 1.6 }
+      ]
+    },
+    {
+      "frames": "reply",
+      "caption": "Claude Code checks your code and replies live",
+      "camera": [{ "at": 0, "focus": [1111, 362], "zoom": 1.42 }]
+    },
+    {
+      "frames": "follow-up",
+      "to": 3.1,
+      "caption": "Follow up in the same chat",
+      "camera": [{ "at": 0, "focus": [1111, 362], "zoom": 1.42 }]
+    },
+    {
+      "frames": "follow-up",
+      "from": 3.1,
+      "caption": "Fixed, without leaving the page",
+      "camera": [{ "at": 0, "focus": [1111, 362], "zoom": 1.42 }]
+    }
+  ]
+}
