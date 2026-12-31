@@ -102,9 +102,7 @@ pub fn show(app: &AppHandle, notice: Notice) {
     resume(app);
 }
 
-/// Takes away what an open chat already says. Call it once the chat's window is built: on macOS a
-/// window built just after another is destroyed can take its id and get the event that says the
-/// old one is gone (tauri-apps/tauri#16717).
+/// Takes away what an open chat already says.
 pub fn forget(app: &AppHandle, chat: &Arc<Chat>) {
     let state = app.state::<State>();
     let mut queue = state.notices.lock().unwrap();
@@ -367,7 +365,6 @@ pub async fn check(app: &AppHandle, window: WebviewWindow) {
     if !chat && !last && !check_resize(&window).await {
         return app.exit(5);
     }
-    // The chat's window comes first, for the reason in `forget`.
     if !chat && last && chat::check(app).is_err() {
         return app.exit(6);
     }
