@@ -2,11 +2,11 @@
 
 A Windows tray and macOS menu bar app for asking your coding agent about anything on your screen. It works with T3 Code, Claude Code, Codex, Antigravity and any command you give it.
 
-ScreenAsk is in beta. Expect rough edges, and [report them](https://github.com/faqihxdev/screenask/issues).
+ScreenAsk is in beta. Expect rough edges, and [report them](https://github.com/faqihxdev/screen-ask/issues).
 
 Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to freeze the display under your pointer. Drag a box, then type or dictate a question. Press **Enter** to start or continue a conversation, or **Ctrl + Enter** (**Command + Enter** on macOS) for a **Quick answer**. A chat window opens and shows the reply while it is written.
 
-[Checks](https://github.com/faqihxdev/screenask/actions/workflows/check.yml)
+[Checks](https://github.com/faqihxdev/screen-ask/actions/workflows/check.yml)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/screenask-still.png">
@@ -15,8 +15,8 @@ Press **Win + Shift + D** on Windows or **Control + Option + Space** on macOS to
 
 ## Install
 
-- **Windows:** [Download the installer](https://github.com/faqihxdev/screenask/releases/latest/download/ScreenAsk-Windows-x64-setup.exe) and run it. If SmartScreen appears, choose **More info**, then **Run anyway**.
-- **macOS:** [Download the disk image](https://github.com/faqihxdev/screenask/releases/latest/download/ScreenAsk-macOS-universal.dmg) and drag ScreenAsk to Applications. If macOS blocks it, choose **Open Anyway** in **System Settings > Privacy & Security**.
+- **Windows:** [Download the installer](https://github.com/faqihxdev/screen-ask/releases/latest/download/ScreenAsk-Windows-x64-setup.exe) and run it. If SmartScreen appears, choose **More info**, then **Run anyway**.
+- **macOS:** [Download the disk image](https://github.com/faqihxdev/screen-ask/releases/latest/download/ScreenAsk-macOS-universal.dmg) and drag ScreenAsk to Applications. If macOS blocks it, choose **Open Anyway** in **System Settings > Privacy & Security**.
 
 Your system warns you because the downloads have no paid Microsoft or Apple certificate. ScreenAsk checks for updates daily and asks before it restarts.
 
@@ -27,7 +27,7 @@ Settings opens the first time. Turn on the tools you use there, or [let your age
 Paste this into Claude Code, Codex, Antigravity, Cursor or T3 Code:
 
 ```text
-Set up ScreenAsk for me by following https://github.com/faqihxdev/screenask/blob/main/skills/screenask/SKILL.md
+Set up ScreenAsk for me by following https://github.com/faqihxdev/screen-ask/blob/main/skills/screenask/SKILL.md
 ```
 
 Your agent installs ScreenAsk, finds the agents on your computer, asks which folders they can use, and checks that each one replies. To set it up by hand, follow [docs/tools.md](docs/tools.md).
@@ -36,10 +36,10 @@ To keep the [skill](skills/screenask/SKILL.md) for later changes, such as adding
 
 | Agent | Command |
 | --- | --- |
-| Claude Code | `npx skills add faqihxdev/screenask -g -a claude-code` |
-| Codex | `npx skills add faqihxdev/screenask -g -a codex` |
-| Antigravity | `npx skills add faqihxdev/screenask -g -a antigravity-cli` |
-| Cursor | `npx skills add faqihxdev/screenask -g -a cursor` |
+| Claude Code | `npx skills add faqihxdev/screen-ask -g -a claude-code` |
+| Codex | `npx skills add faqihxdev/screen-ask -g -a codex` |
+| Antigravity | `npx skills add faqihxdev/screen-ask -g -a antigravity-cli` |
+| Cursor | `npx skills add faqihxdev/screen-ask -g -a cursor` |
 
 T3 Code uses the skills of the agent it runs.
 
@@ -146,7 +146,7 @@ Use **Refresh projects** to reload projects and threads immediately. The same me
 
 ## Windows performance
 
-On Windows 11 x64, the [release executable at ce79e94](https://github.com/faqihxdev/screenask/commit/ce79e948b92df2cafae44c1e9d4afa94e77d5b54) measured 6.6 MiB on disk. In one idle measurement, the tray process had a 19.6 MiB working set and no WebView2 child processes. During capture, ScreenAsk also holds a full display frame in memory and renders the overlay.
+On Windows 11 x64, the [release executable at ce79e94](https://github.com/faqihxdev/screen-ask/commit/ce79e948b92df2cafae44c1e9d4afa94e77d5b54) measured 6.6 MiB on disk. In one idle measurement, the tray process had a 19.6 MiB working set and no WebView2 child processes. During capture, ScreenAsk also holds a full display frame in memory and renders the overlay.
 
 ## Development
 

@@ -6,13 +6,13 @@ license: MIT
 
 # Set up ScreenAsk
 
-ScreenAsk sends a screenshot and a question to T3 Code, Claude Code, Codex, Antigravity or any command. The settings format is in [docs/tools.md](https://raw.githubusercontent.com/faqihxdev/screenask/main/docs/tools.md). Read it before step 3.
+ScreenAsk sends a screenshot and a question to T3 Code, Claude Code, Codex, Antigravity or any command. The settings format is in [docs/tools.md](https://raw.githubusercontent.com/faqihxdev/screen-ask/main/docs/tools.md). Read it before step 3.
 
-If you opened this file from a URL, fetch the `references/` files it links from `https://raw.githubusercontent.com/faqihxdev/screenask/main/skills/screenask/`.
+If you opened this file from a URL, fetch the `references/` files it links from `https://raw.githubusercontent.com/faqihxdev/screen-ask/main/skills/screenask/`.
 
 Rules for the whole setup:
 
-- Download ScreenAsk only from `github.com/faqihxdev/screenask`.
+- Download ScreenAsk only from `github.com/faqihxdev/screen-ask`.
 - Leave SmartScreen, Gatekeeper and each agent's permission settings as they are. The user changes those.
 - Ask only the two questions in step 3, and before updating an installed copy. If nobody can answer, use the defaults, skip the update and say so.
 
