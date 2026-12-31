@@ -156,9 +156,13 @@ const modelPicker = (() => {
     const unlisted = !session && !entryOf(start) &&
       (name + " " + (start?.model || "")).toLowerCase().includes(search.value.trim().toLowerCase());
     if (unlisted) add(start ? keyOf(start) : "",logo(start),name,null);
-    if (!models.length && !unlisted && !message) note("No matching models");
+    const used = [shown(),start].filter(Boolean).map(keyOf);
+    const pins = models.filter(m => m.pinned && used.includes(key(m)));
+    // A pinned version stands in for the latest one while both are the same.
+    const rows = models.filter(m => m.pinned ? pins.includes(m) : used.includes(key(m)) || !pins.some(p => p.label === m.label));
+    if (!rows.length && !unlisted && !message) note("No matching models");
     const groups = new Map();
-    for (const model of models) {
+    for (const model of rows) {
       const title = model.favorite ? "Favourites" : model.provider;
       groups.set(title,[...groups.get(title) || [],model]);
     }

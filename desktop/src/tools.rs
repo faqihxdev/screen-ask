@@ -260,6 +260,7 @@ pub fn models(tool: &Tool) -> Vec<Model> {
             label: model.name.unwrap_or_else(|| model.id.clone()),
             id: model.id,
             favorite: false,
+            pinned: model.pinned,
             options,
         }
     };
@@ -298,6 +299,7 @@ pub fn sample_models() -> Vec<Model> {
         id: id.into(),
         label: id.into(),
         favorite: false,
+        pinned: false,
         options,
     };
     let effort = json!({"id": "effort", "values": ["low", "high"], "default": "low"});

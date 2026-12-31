@@ -20,6 +20,8 @@ pub struct Model {
     pub effort: Option<String>,
     /// Whether it has a faster, dearer mode.
     pub fast: bool,
+    /// A fixed version, which only matters where the settings or a session name it.
+    pub pinned: bool,
 }
 
 /// The speeds of a model that has a fast one.
@@ -37,7 +39,7 @@ pub struct Usual {
 /// The models to choose from.
 pub fn models(tool: &Tool) -> Vec<Model> {
     let known = match tool.id.as_str() {
-        "claude" => pin(claude(), usual_claude(None)),
+        "claude" => claude().0,
         "codex" => codex(),
         _ => Vec::new(),
     };
@@ -50,6 +52,10 @@ fn offered(tool: &Tool, known: Vec<Model>) -> Vec<Model> {
     } else {
         let model = |id: &String| {
             let known = known.iter().find(|model| model.id == *id).cloned();
+            let known = known.map(|model| Model {
+                pinned: false,
+                ..model
+            });
             known.unwrap_or_else(|| Model {
                 id: id.clone(),
                 efforts: efforts(&tool.id),
@@ -143,7 +149,7 @@ fn claude_starts_with(
     let chosen = variable.or(value("model")).filter(|id| *id != "default");
     let model = chosen.map(str::to_owned).or_else(|| {
         let (_, usual) = ids.iter().find(|(id, _)| id == "default")?;
-        let listed = |id: &str| models.iter().any(|model| model.id == id);
+        let listed = |id: &str| models.iter().any(|model| model.id == id && !model.pinned);
         let short = ids.iter().find(|(id, name)| name == usual && listed(id));
         Some(short.map_or(usual, |(id, _)| id).clone())
     })?;
@@ -152,19 +158,6 @@ fn claude_starts_with(
         effort: value("effortLevel").map(str::to_owned),
         speed: None,
     })
-}
-
-/// A version set in the settings stays that version, so it takes the place of its short name.
-fn pin((mut models, ids): Listed, usual: Option<Usual>) -> Vec<Model> {
-    let short = usual.and_then(|usual| {
-        let mut ids = ids.iter().filter(|(_, name)| *name == usual.model);
-        let place = ids.find_map(|(id, _)| models.iter().position(|model| model.id == *id))?;
-        Some((place, usual.model))
-    });
-    if let Some((place, name)) = short {
-        models[place].id = name;
-    }
-    models
 }
 
 fn codex_read(file: &Path) -> Option<toml::Table> {
@@ -315,16 +308,24 @@ fn claude_listed(text: &str) -> Listed {
     };
     let behind = |entry: &Entry| Some((entry.value.clone(), entry.resolved_model.clone()?));
     let ids = models.iter().filter_map(behind).collect();
-    let listed = models
-        .into_iter()
-        .filter(|entry| entry.value != "default" && !entry.overflow);
-    let model = |entry: Entry| Model {
-        id: entry.value,
-        name: entry.display_name,
-        efforts: entry.supported_effort_levels,
-        ..Default::default()
-    };
-    (listed.map(model).collect(), ids)
+    let mut listed: Vec<Model> = Vec::new();
+    for entry in models.into_iter().filter(|entry| entry.value != "default") {
+        let model = Model {
+            id: entry.value,
+            name: entry.display_name,
+            efforts: entry.supported_effort_levels,
+            pinned: entry.overflow,
+            ..Default::default()
+        };
+        let version = entry.resolved_model.filter(|version| *version != model.id);
+        listed.extend(version.map(|id| Model {
+            id,
+            pinned: true,
+            ..model.clone()
+        }));
+        listed.push(model);
+    }
+    (listed, ids)
 }
 
 fn efforts(tool: &str) -> Vec<String> {
@@ -383,6 +384,7 @@ fn listed(text: &str) -> Vec<Model> {
             .collect(),
         effort: entry.default_reasoning_level,
         fast: entry.service_tiers.iter().any(|tier| tier.id == SPEEDS[1]),
+        pinned: false,
     };
     models.into_iter().map(model).collect()
 }
@@ -435,13 +437,17 @@ mod tests {
                 {"value":"claude-x-4","resolvedModel":"claude-x-4","displayName":"X 4","overflow":true}
             ]}"#,
         );
-        let models = &listed.0;
-        assert_eq!(models.len(), 1);
+        let models = listed.0.iter();
+        let models = models.map(|m| (&*m.id, m.name.as_deref().unwrap(), m.pinned));
         assert_eq!(
-            (&*models[0].id, models[0].name.as_deref()),
-            ("x", Some("X 5"))
+            models.collect::<Vec<_>>(),
+            [
+                ("claude-x-5", "X 5", true),
+                ("x", "X 5", false),
+                ("claude-x-4", "X 4", true)
+            ]
         );
-        assert_eq!(models[0].efforts, ["low", "max"]);
+        assert_eq!(listed.0[0].efforts, ["low", "max"]);
         assert!(claude_listed("").0.is_empty());
 
         let usual = |project: &[Value], user: Value, variable: Option<&str>| {
@@ -459,11 +465,6 @@ mod tests {
         );
         let project = [json!({"env":{"ANTHROPIC_DEFAULT_X_MODEL":"claude-x-4"}})];
         assert_eq!(usual(&project, json!({}), None), None);
-
-        let pinned = usual(&[], json!({"model":"claude-x-5"}), None);
-        let pinned = pin(listed.clone(), pinned);
-        assert_eq!(pinned[0].id, "claude-x-5");
-        assert_eq!(pinned[0].name.as_deref(), Some("X 5"));
     }
 
     #[test]

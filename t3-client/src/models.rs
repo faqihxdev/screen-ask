@@ -23,6 +23,8 @@ pub struct Model {
     pub id: String,
     pub label: String,
     pub favorite: bool,
+    /// Left out of the list unless it is the default or in use.
+    pub pinned: bool,
     pub options: Vec<Value>,
 }
 
@@ -110,6 +112,7 @@ impl Client {
                     id: id.into(),
                     label: model["label"].as_str().unwrap_or(id).into(),
                     favorite: model["favorite"] == true,
+                    pinned: false,
                     options: model["options"]
                         .as_array()
                         .into_iter()

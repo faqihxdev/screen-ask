@@ -41,7 +41,7 @@ When ScreenAsk can't tell, the list has a **Default model** row instead. That ha
 | Tool | Models | Reasoning | Fast |
 | --- | --- | --- | --- |
 | T3 Code | The ones T3 Code offers | Where the model has levels | Where the model has it |
-| Claude Code | The latest ones Claude Code lists for your account. ScreenAsk asks it at most once an hour, without sending a message | Low to Max | No |
+| Claude Code | The latest ones Claude Code lists for your account. ScreenAsk asks it about once an hour, without sending a message | Low to Max | No |
 | Codex | The ones Codex lists for your account in `~/.codex/models_cache.json` | Where the model has levels | New sessions only. Codex keeps the speed a session started with |
 | Anything else | `models` in the settings file | No | No |
 
