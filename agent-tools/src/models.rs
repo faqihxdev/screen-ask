@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    time::Duration,
+    sync::Mutex,
+    time::{Duration, Instant},
 };
 
 /// A model a tool offers, and how it can run.
@@ -36,7 +37,7 @@ pub struct Usual {
 /// The models to choose from.
 pub fn models(tool: &Tool) -> Vec<Model> {
     let known = match tool.id.as_str() {
-        "claude" => claude().0,
+        "claude" => pin(claude(), usual_claude(None)),
         "codex" => codex(),
         _ => Vec::new(),
     };
@@ -73,69 +74,136 @@ fn offered(tool: &Tool, known: Vec<Model>) -> Vec<Model> {
     models
 }
 
-/// What the tool starts new sessions with, as its own settings have it. For a folder, only what
-/// that folder changes. None when that can't be known.
-pub fn usual(tool: &Tool, folder: Option<&Path>) -> Option<Usual> {
+/// What the tool starts new sessions with, as its own settings have it. None when that can't be
+/// known.
+pub fn usual(tool: &Tool, project: Option<&Path>) -> Option<Usual> {
     if tool.new != preset(&tool.id)?.new {
         return None;
     }
     match tool.id.as_str() {
-        "claude" => usual_claude(folder),
-        "codex" => usual_codex(folder),
+        "claude" => usual_claude(project),
+        "codex" => usual_codex(project),
         _ => None,
     }
 }
 
-fn usual_claude(project: Option<&Path>) -> Option<Usual> {
-    let read = |file: PathBuf| -> Option<Value> {
-        serde_json::from_str(&fs::read_to_string(file).ok()?).ok()
-    };
-    let user = read(folder("CLAUDE_CONFIG_DIR", ".claude").join("settings.json"));
-    let mut settings: Vec<Value> = Vec::new();
-    if let Some(project) = project {
-        let names = ["settings.local.json", "settings.json"];
-        let files = names.map(|name| project.join(".claude").join(name));
-        settings.extend(files.into_iter().filter_map(read));
-        let ours = |key: &str| settings.iter().any(|file| file[key].is_string());
-        if !ours("model") && !ours("effortLevel") {
-            return None;
-        }
+/// Whether a folder has settings of its own that could change what the tool starts with.
+pub fn has_settings(tool: &Tool, project: &Path) -> bool {
+    match tool.id.as_str() {
+        "claude" => !claude_settings(project).is_empty(),
+        "codex" => codex_changes(project),
+        _ => false,
     }
-    settings.extend(user);
-    let value = |key: &str| settings.iter().find_map(|file| file[key].as_str());
-    let (models, ids) = claude();
-    let usual = ids.iter().find(|(id, _)| id == "default");
-    let usual = usual.map(|(_, name)| name.clone());
-    let chosen = env::var("ANTHROPIC_MODEL").ok();
-    let chosen = chosen.or_else(|| value("model").map(str::to_owned));
-    let model = chosen.filter(|id| id != "default").or(usual)?;
-    // The list has short names for the latest models, which run the same.
-    let short = ids.iter().find(|(id, name)| {
-        id != "default" && (*name == model || *id == model) && models.iter().any(|m| m.id == *id)
-    });
+}
+
+fn claude_read(file: PathBuf) -> Option<Value> {
+    serde_json::from_str(&fs::read_to_string(file).ok()?).ok()
+}
+
+/// The settings of a folder, with the file that wins first.
+fn claude_settings(project: &Path) -> Vec<Value> {
+    let files = ["settings.local.json", "settings.json"];
+    let files = files.map(|name| project.join(".claude").join(name));
+    files.into_iter().filter_map(claude_read).collect()
+}
+
+fn usual_claude(project: Option<&Path>) -> Option<Usual> {
+    let user = folder("CLAUDE_CONFIG_DIR", ".claude").join("settings.json");
+    claude_starts_with(
+        &project.map(claude_settings).unwrap_or_default(),
+        &claude_read(user).unwrap_or_default(),
+        env::var("ANTHROPIC_MODEL").ok(),
+        &claude(),
+    )
+}
+
+fn claude_starts_with(
+    project: &[Value],
+    user: &Value,
+    variable: Option<String>,
+    (models, ids): &Listed,
+) -> Option<Usual> {
+    // These can give the short names another meaning, and the list is read without them.
+    let renames = |settings: &Value| {
+        let mut names = settings["env"].as_object().into_iter().flatten();
+        names.any(|(name, _)| {
+            ["ANTHROPIC_", "CLAUDE_CODE_USE_"]
+                .iter()
+                .any(|start| name.starts_with(start))
+        })
+    };
+    if project.iter().any(renames) {
+        return None;
+    }
+    let settings = || project.iter().chain([user]);
+    let value = |key: &str| settings().find_map(|file| file[key].as_str());
+    let variable = user["env"]["ANTHROPIC_MODEL"]
+        .as_str()
+        .or(variable.as_deref());
+    let chosen = variable.or(value("model")).filter(|id| *id != "default");
+    let model = chosen.map(str::to_owned).or_else(|| {
+        let (_, usual) = ids.iter().find(|(id, _)| id == "default")?;
+        let listed = |id: &str| models.iter().any(|model| model.id == id);
+        let short = ids.iter().find(|(id, name)| name == usual && listed(id));
+        Some(short.map_or(usual, |(id, _)| id).clone())
+    })?;
     Some(Usual {
-        model: short.map_or(model.clone(), |(id, _)| id.clone()),
+        model,
         effort: value("effortLevel").map(str::to_owned),
         speed: None,
     })
 }
 
-fn usual_codex(project: Option<&Path>) -> Option<Usual> {
-    let read = |file: PathBuf| fs::read_to_string(file).ok();
-    let home = read(folder("CODEX_HOME", ".codex").join("config.toml"));
-    let mut settings: Vec<String> = Vec::new();
-    if let Some(project) = project {
-        settings.push(read(project.join(".codex/config.toml"))?);
+/// A version set in the settings stays that version, so it takes the place of its short name.
+fn pin((mut models, ids): Listed, usual: Option<Usual>) -> Vec<Model> {
+    let short = usual.and_then(|usual| {
+        let mut ids = ids.iter().filter(|(_, name)| *name == usual.model);
+        let place = ids.find_map(|(id, _)| models.iter().position(|model| model.id == *id))?;
+        Some((place, usual.model))
+    });
+    if let Some((place, name)) = short {
+        models[place].id = name;
     }
-    settings.extend(home);
-    codex_starts_with(&settings, &codex())
+    models
 }
 
-/// `settings` has the file that wins first.
-fn codex_starts_with(settings: &[String], models: &[Model]) -> Option<Usual> {
-    let value = |key: &str| settings.iter().find_map(|file| top_level(file, key));
+fn codex_read(file: &Path) -> Option<toml::Table> {
+    match fs::read_to_string(file) {
+        Ok(text) => toml::from_str(&text).ok(),
+        Err(_) => Some(toml::Table::new()),
+    }
+}
+
+/// Codex follows these only in a folder it trusts, which it works out in ways of its own.
+fn codex_changes(project: &Path) -> bool {
+    let home = folder("CODEX_HOME", ".codex").join("config.toml");
+    let files = project.ancestors();
+    let mut files = files.map(|folder| folder.join(".codex/config.toml"));
+    files.any(|file| {
+        const KEYS: [&str; 5] = [
+            "model",
+            "model_reasoning_effort",
+            "service_tier",
+            "profile",
+            "model_provider",
+        ];
+        file != home
+            && codex_read(&file).is_none_or(|own| KEYS.iter().any(|key| own.contains_key(*key)))
+    })
+}
+
+fn usual_codex(project: Option<&Path>) -> Option<Usual> {
+    if project.is_some_and(codex_changes) {
+        return None;
+    }
+    let home = folder("CODEX_HOME", ".codex").join("config.toml");
+    codex_starts_with(&codex_read(&home)?, &codex())
+}
+
+fn codex_starts_with(settings: &toml::Table, models: &[Model]) -> Option<Usual> {
+    let value = |key: &str| settings.get(key)?.as_str().map(str::to_owned);
     // A profile can change all of these.
-    if value("profile").is_some() {
+    if settings.contains_key("profile") {
         return None;
     }
     // Without a setting, Codex takes the first model it lists.
@@ -150,23 +218,12 @@ fn codex_starts_with(settings: &[String], models: &[Model]) -> Option<Usual> {
     })
 }
 
-/// A text value from the part of a TOML file before its tables.
-fn top_level(toml: &str, key: &str) -> Option<String> {
-    let lines = toml.lines().map(str::trim);
-    let mut lines = lines.take_while(|line| !line.starts_with('['));
-    lines.find_map(|line| {
-        let (name, value) = line.split_once('=')?;
-        let value = value.trim_start();
-        let quote = value.chars().next().filter(|c| ['"', '\''].contains(c))?;
-        let text = value[1..].split(quote).next()?;
-        (name.trim() == key).then(|| text.to_owned())
-    })
-}
-
 /// Asks Claude Code for its models, which it does not keep in a file as Codex does. Sends no
 /// message. Blocks; call it from a worker thread.
 pub fn refresh(tool: &Tool) -> Result<()> {
     const FRESH: Duration = Duration::from_secs(60 * 60);
+    const RETRY: Duration = Duration::from_secs(5 * 60);
+    static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
     if tool.id != "claude" || preset("claude").is_none_or(|claude| claude.new != tool.new) {
         return Ok(());
     }
@@ -174,6 +231,13 @@ pub fn refresh(tool: &Tool) -> Result<()> {
     let changed = fs::metadata(&file).and_then(|file| file.modified());
     if changed.is_ok_and(|at| at.elapsed().is_ok_and(|age| age < FRESH)) {
         return Ok(());
+    }
+    {
+        let mut asked = ASKED.lock().unwrap();
+        if asked.is_some_and(|at| at.elapsed() < RETRY) {
+            return Ok(());
+        }
+        *asked = Some(Instant::now());
     }
     // Without the user's hooks and MCP servers it takes a third of a second.
     let args = [
@@ -213,7 +277,9 @@ fn claude_file() -> PathBuf {
 }
 
 /// Claude Code's models, and each name it takes with the model behind it.
-fn claude() -> (Vec<Model>, Vec<(String, String)>) {
+type Listed = (Vec<Model>, Vec<(String, String)>);
+
+fn claude() -> Listed {
     let listed = claude_listed(&fs::read_to_string(claude_file()).unwrap_or_default());
     if !listed.0.is_empty() {
         return listed;
@@ -227,7 +293,7 @@ fn claude() -> (Vec<Model>, Vec<(String, String)>) {
     (aliases.map(alias).into(), Vec::new())
 }
 
-fn claude_listed(text: &str) -> (Vec<Model>, Vec<(String, String)>) {
+fn claude_listed(text: &str) -> Listed {
     #[derive(Deserialize)]
     struct Cache {
         models: Vec<Entry>,
@@ -362,21 +428,42 @@ mod tests {
 
     #[test]
     fn claude_names_its_models_and_the_one_it_starts_with() {
-        let (models, ids) = claude_listed(
+        let listed = claude_listed(
             r#"{"models":[
                 {"value":"default","resolvedModel":"claude-x-5","displayName":"Default (recommended)"},
                 {"value":"x","resolvedModel":"claude-x-5","displayName":"X 5","supportedEffortLevels":["low","max"]},
                 {"value":"claude-x-4","resolvedModel":"claude-x-4","displayName":"X 4","overflow":true}
             ]}"#,
         );
+        let models = &listed.0;
         assert_eq!(models.len(), 1);
         assert_eq!(
             (&*models[0].id, models[0].name.as_deref()),
             ("x", Some("X 5"))
         );
         assert_eq!(models[0].efforts, ["low", "max"]);
-        assert_eq!(ids[0], ("default".into(), "claude-x-5".into()));
         assert!(claude_listed("").0.is_empty());
+
+        let usual = |project: &[Value], user: Value, variable: Option<&str>| {
+            claude_starts_with(project, &user, variable.map(str::to_owned), &listed)
+        };
+        let model = |project: &[Value], user, variable| Some(usual(project, user, variable)?.model);
+        let expect = |model: &str| Some(model.to_owned());
+        assert_eq!(model(&[], json!({}), None), expect("x"));
+        assert_eq!(model(&[], json!({"model":"y"}), None), expect("y"));
+        assert_eq!(model(&[], json!({"model":"y"}), Some("z")), expect("z"));
+        let project = [json!({"model":"claude-x-5"})];
+        assert_eq!(
+            model(&project, json!({"model":"y"}), None),
+            expect("claude-x-5")
+        );
+        let project = [json!({"env":{"ANTHROPIC_DEFAULT_X_MODEL":"claude-x-4"}})];
+        assert_eq!(usual(&project, json!({}), None), None);
+
+        let pinned = usual(&[], json!({"model":"claude-x-5"}), None);
+        let pinned = pin(listed.clone(), pinned);
+        assert_eq!(pinned[0].id, "claude-x-5");
+        assert_eq!(pinned[0].name.as_deref(), Some("X 5"));
     }
 
     #[test]
@@ -387,10 +474,7 @@ mod tests {
             ..Default::default()
         };
         let models = [model("a"), model("b")];
-        let usual = |settings: &[&str]| {
-            let settings: Vec<_> = settings.iter().map(|text| (*text).to_owned()).collect();
-            codex_starts_with(&settings, &models)
-        };
+        let usual = |settings: &str| codex_starts_with(&toml::from_str(settings).unwrap(), &models);
         let expect = |model: &str, effort: &str, speed: Option<&str>| {
             Some(Usual {
                 model: model.into(),
@@ -398,13 +482,24 @@ mod tests {
                 speed: speed.map(str::to_owned),
             })
         };
-        assert_eq!(usual(&[]), expect("a", "low", None));
-        let home = "model = \"b\" # mine\nmodel_reasoning_effort='high'\nservice_tier = \"fast\"\n[x]\nmodel = \"no\"";
-        assert_eq!(usual(&[home]), expect("b", "high", Some("priority")));
-        assert_eq!(
-            usual(&["model=\"c\"", home]),
-            expect("c", "high", Some("priority"))
-        );
-        assert_eq!(usual(&["profile = \"work\"", home]), None);
+        assert_eq!(usual(""), expect("a", "low", None));
+        let home = "notes = \"\"\"\nmodel = \"no\"\n\"\"\"\nmodel = \"b\"\nmodel_reasoning_effort='high'\nservice_tier = \"fast\"\n[x]\nmodel = \"no\"";
+        assert_eq!(usual(home), expect("b", "high", Some("priority")));
+        assert_eq!(usual("profile = \"work\"\nmodel = \"b\""), None);
+    }
+
+    #[test]
+    fn a_folder_with_its_own_codex_model_is_not_guessed() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("app");
+        fs::create_dir_all(root.path().join(".codex")).unwrap();
+        fs::create_dir(&folder).unwrap();
+        let settings =
+            |text: &str| fs::write(root.path().join(".codex/config.toml"), text).unwrap();
+        settings("[mcp_servers.x]\ncommand = \"x\"");
+        assert!(!codex_changes(&folder));
+        settings("model = \"c\"");
+        assert!(codex_changes(&folder));
+        assert_eq!(usual_codex(Some(&folder)), None);
     }
 }

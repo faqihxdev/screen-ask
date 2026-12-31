@@ -33,10 +33,10 @@ Until you pick one, the chip shows what the tool itself starts with. The list ta
 | Tool | Where its default comes from |
 | --- | --- |
 | T3 Code | The default model in its settings, for all projects or the one you chose |
-| Claude Code | Your settings and the folder's, then the default Claude Code lists for your account |
-| Codex | `config.toml`, yours and the folder's, then the first model Codex lists for your account |
+| Claude Code | The folder's settings, then yours, then the default Claude Code lists for your account |
+| Codex | Your `config.toml`, then the first model Codex lists for your account |
 
-When ScreenAsk can't tell, the list has a **Default model** row instead.
+When ScreenAsk can't tell, the list has a **Default model** row instead. That happens when you replace the built-in command, when a folder's `.codex/config.toml` picks a model, or when a folder's Claude Code settings set `ANTHROPIC_` variables. The tool then picks the model itself.
 
 | Tool | Models | Reasoning | Fast |
 | --- | --- | --- | --- |

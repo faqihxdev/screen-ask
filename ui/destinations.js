@@ -90,6 +90,7 @@ const routes = (() => {
     threadText = null;
     rendered = null;
     display();
+    modelPicker.redraw();
     if (!picker.hidden) populate();
   }
 

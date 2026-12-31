@@ -37,8 +37,12 @@ const modelPicker = (() => {
   const keyOf = c => JSON.stringify([c.instanceId,c.model]);
   const isLevel = id => ["effort","reasoningEffort","thought_level","variant"].includes(id);
   const entryOf = c => c && tool.catalog.get(keyOf(c));
-  // What the tool starts a new session with here. Undefined when it doesn't tell.
-  const usual = () => session ? undefined : tool.defaults?.[place ?? tool.directory.scratch] || tool.defaults?.["*"];
+  // What the tool starts a new session with here, when that is known.
+  function usual() {
+    if (session) return;
+    const all = tool.defaults || {}, here = place ?? tool.directory.scratch;
+    return (here in all ? all[here] : all["*"]) || undefined;
+  }
   const shown = () => choice || usual();
   function short(label) {
     const name = label.split("/").pop().replace(/^(claude|gpt)[- ]/i,"");
@@ -148,11 +152,11 @@ const modelPicker = (() => {
     const top = list.scrollTop, focused = document.activeElement?.dataset.model;
     list.replaceChildren();
     if (message) note(message);
-    const start = usual();
-    if (!search.value.trim() && !session && !entryOf(start)) {
-      add(start ? keyOf(start) : "",logo(start),start ? short(start.model) : "Default model",null);
-    }
-    if (!models.length && !message) note("No matching models");
+    const start = usual(), name = start ? short(start.model) : "Default model";
+    const unlisted = !session && !entryOf(start) &&
+      (name + " " + (start?.model || "")).toLowerCase().includes(search.value.trim().toLowerCase());
+    if (unlisted) add(start ? keyOf(start) : "",logo(start),name,null);
+    if (!models.length && !unlisted && !message) note("No matching models");
     const groups = new Map();
     for (const model of models) {
       const title = model.favorite ? "Favourites" : model.provider;
@@ -172,17 +176,20 @@ const modelPicker = (() => {
     const target = tool;
     const models = await invoke("models",{search:""});
     const has = c => models.some(m => key(m) === keyOf(c));
-    const defaults = target.defaults || {};
-    for (const wanted of [choice,...Object.values(defaults)]) if (wanted && !has(wanted)) {
-      const extra = await invoke("models",{search:wanted.model});
-      models.push(...extra.filter(m => key(m) === keyOf(wanted)));
+    const defaults = target.defaults || {}, gone = target.gone = new Set();
+    for (const wanted of [choice,prefs.tools[target.id],...Object.values(defaults)]) if (wanted && !has(wanted)) {
+      try {
+        const extra = await invoke("models",{search:wanted.model});
+        models.push(...extra.filter(m => key(m) === keyOf(wanted)));
+        if (!has(wanted)) gone.add(keyOf(wanted));
+      } catch {}
     }
-    // T3 starts with another one when its default is turned off.
-    for (const [id,model] of Object.entries(defaults)) if (!has(model)) delete defaults[id];
+    // T3 starts with one of its own choosing when its default is turned off.
+    for (const [id,model] of Object.entries(defaults)) if (model && gone.has(keyOf(model))) defaults[id] = null;
     target.catalog = new Map(models.map(m => [key(m),m]));
     if (target !== tool) return;
     // A model that is gone would fail every question.
-    if (!session && choice && !has(choice)) choice = null;
+    if (!session && choice && gone.has(keyOf(choice))) choice = null;
     draw();
   }
   function start() {
@@ -200,6 +207,7 @@ const modelPicker = (() => {
     session = !!thread;
     picked = false;
     choice = thread ? null : prefs.tools[tool.id] || null;
+    if (choice && tool.gone?.has(keyOf(choice))) choice = null;
     if (choice && tool.models) {
       const entry = entryOf(choice);
       choice = entry ? {...choice,options:optionsOf(entry)} : null;
@@ -280,6 +288,12 @@ const modelPicker = (() => {
       items[(items.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
     }
   }
+  // The project behind Scratch can become known later, with a default of its own.
+  function redraw() {
+    if (!tool) return;
+    if (visible() && tool.catalog.size) render(matching(search.value.trim()));
+    else draw();
+  }
   search.oninput = () => {
     clearTimeout(timer);
     ++revision;
@@ -296,5 +310,5 @@ const modelPicker = (() => {
     if (visible() && !panel.contains(e.target) && !chip.contains(e.target) && !$("main")?.contains(e.target)) close();
   });
   // What to send with a question. Null leaves it to the tool or the session.
-  return {start,use,follow,close,visible,handle,selection:() => session && !picked ? null : choice};
+  return {start,use,follow,redraw,close,visible,handle,selection:() => session && !picked ? null : choice};
 })();

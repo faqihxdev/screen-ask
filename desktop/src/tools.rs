@@ -41,7 +41,8 @@ pub struct Choice {
     defaults: Defaults,
 }
 
-type Defaults = BTreeMap<String, ModelChoice>;
+/// None for a place whose default can't be known.
+type Defaults = BTreeMap<String, Option<ModelChoice>>;
 
 /// Where the page wants to send a capture.
 #[derive(serde::Deserialize)]
@@ -122,13 +123,11 @@ impl Card {
     }
 
     fn defaults(&self, tool: &Tool) -> Defaults {
-        let folders = self.folders.iter().map(|folder| Some(folder.as_path()));
-        std::iter::once(None)
-            .chain(folders)
-            .filter_map(|folder| {
-                let place = folder.map_or(EVERYWHERE.into(), Path::to_string_lossy);
-                Some((place.into_owned(), usual(tool, folder)?))
-            })
+        let folders = self.folders.iter();
+        let own = folders.filter(|folder| agent_tools::has_settings(tool, folder));
+        let own = own.map(|folder| (folder.to_string_lossy().into(), usual(tool, Some(folder))));
+        std::iter::once((EVERYWHERE.into(), usual(tool, None)))
+            .chain(own)
             .collect()
     }
 
@@ -178,9 +177,7 @@ impl Card {
             Destination::New(project) => {
                 // The session then keeps the model that was on the card.
                 let folder = project.as_ref().map(|project| Path::new(&project.id));
-                command.model = folder
-                    .and_then(|folder| usual(tool, Some(folder)))
-                    .or_else(|| usual(tool, None));
+                command.model = usual(tool, folder);
                 project
             }
         };
@@ -199,19 +196,22 @@ fn t3_defaults() -> Defaults {
             model: "claude-opus-5-5".into(),
             options: [(EFFORT.into(), "high".into())].into(),
         };
-        return [(EVERYWHERE.into(), model)].into();
+        return [(EVERYWHERE.into(), Some(model))].into();
     }
-    t3_client::defaults()
+    let defaults = t3_client::defaults().into_iter();
+    defaults
+        .map(|(place, model)| (place, Some(model)))
+        .collect()
 }
 
 /// What a new T3 thread starts with.
 pub fn t3_default(project: Option<&str>) -> Option<ModelChoice> {
     let mut defaults = t3_defaults();
     let own = project.and_then(|project| defaults.remove(project));
-    own.or_else(|| defaults.remove(EVERYWHERE))
+    own.or_else(|| defaults.remove(EVERYWHERE))?
 }
 
-/// What a tool's own settings start a new session with. For a folder, only when it has its own.
+/// What a tool's own settings start a new session with.
 fn usual(tool: &Tool, folder: Option<&Path>) -> Option<ModelChoice> {
     let usual = agent_tools::usual(tool, folder)?;
     let options = [(EFFORT, usual.effort), (SPEED, usual.speed)];
