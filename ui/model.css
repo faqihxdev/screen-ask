@@ -3,7 +3,9 @@
 #model span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #model svg { width:15px; height:15px }
 #model .bolt { width:13px; height:13px; margin-left:-1px; fill:currentColor; stroke:none; color:var(--soft) }
-.logo { fill:currentColor; stroke:none }
+.logo { flex:none; fill:currentColor; stroke:none; object-fit:contain }
+img.logo { width:15px; height:15px }
+#models small { flex:none; font-size:12px; font-weight:400; color:var(--soft) }
 
 .search { flex:none; display:flex; align-items:center; gap:9px; padding:1px 8px 5px 16px; border-bottom:1px solid var(--line); color:var(--soft) }
 .search:focus-within { color:white; border-color:#ffffff52 }

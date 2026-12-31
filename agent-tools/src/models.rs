@@ -1,6 +1,12 @@
-use crate::{Tool, history::folder};
+use crate::{Tool, command, data_dir, history::folder, preset};
+use anyhow::{Context, Result};
 use serde::Deserialize;
-use std::fs;
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 /// A model a tool offers, and how it can run.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -18,12 +24,26 @@ pub struct Model {
 /// The speeds of a model that has a fast one.
 pub const SPEEDS: [&str; 2] = ["default", "priority"];
 
-/// The models to choose from besides the tool's default.
+/// How a tool runs when nothing is picked.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Usual {
+    pub model: String,
+    /// None when only the tool knows.
+    pub effort: Option<String>,
+    pub speed: Option<String>,
+}
+
+/// The models to choose from.
 pub fn models(tool: &Tool) -> Vec<Model> {
     let known = match tool.id.as_str() {
+        "claude" => claude().0,
         "codex" => codex(),
         _ => Vec::new(),
     };
+    offered(tool, known)
+}
+
+fn offered(tool: &Tool, known: Vec<Model>) -> Vec<Model> {
     let mut models: Vec<_> = if tool.models.is_empty() {
         known
     } else {
@@ -51,6 +71,194 @@ pub fn models(tool: &Tool) -> Vec<Model> {
         model.fast &= takes(&tool.new, "{speed}");
     }
     models
+}
+
+/// What the tool starts new sessions with, as its own settings have it. For a folder, only what
+/// that folder changes. None when that can't be known.
+pub fn usual(tool: &Tool, folder: Option<&Path>) -> Option<Usual> {
+    if tool.new != preset(&tool.id)?.new {
+        return None;
+    }
+    match tool.id.as_str() {
+        "claude" => usual_claude(folder),
+        "codex" => usual_codex(folder),
+        _ => None,
+    }
+}
+
+fn usual_claude(project: Option<&Path>) -> Option<Usual> {
+    let read = |file: PathBuf| -> Option<Value> {
+        serde_json::from_str(&fs::read_to_string(file).ok()?).ok()
+    };
+    let user = read(folder("CLAUDE_CONFIG_DIR", ".claude").join("settings.json"));
+    let mut settings: Vec<Value> = Vec::new();
+    if let Some(project) = project {
+        let names = ["settings.local.json", "settings.json"];
+        let files = names.map(|name| project.join(".claude").join(name));
+        settings.extend(files.into_iter().filter_map(read));
+        let ours = |key: &str| settings.iter().any(|file| file[key].is_string());
+        if !ours("model") && !ours("effortLevel") {
+            return None;
+        }
+    }
+    settings.extend(user);
+    let value = |key: &str| settings.iter().find_map(|file| file[key].as_str());
+    let (models, ids) = claude();
+    let usual = ids.iter().find(|(id, _)| id == "default");
+    let usual = usual.map(|(_, name)| name.clone());
+    let chosen = env::var("ANTHROPIC_MODEL").ok();
+    let chosen = chosen.or_else(|| value("model").map(str::to_owned));
+    let model = chosen.filter(|id| id != "default").or(usual)?;
+    // The list has short names for the latest models, which run the same.
+    let short = ids.iter().find(|(id, name)| {
+        id != "default" && (*name == model || *id == model) && models.iter().any(|m| m.id == *id)
+    });
+    Some(Usual {
+        model: short.map_or(model.clone(), |(id, _)| id.clone()),
+        effort: value("effortLevel").map(str::to_owned),
+        speed: None,
+    })
+}
+
+fn usual_codex(project: Option<&Path>) -> Option<Usual> {
+    let read = |file: PathBuf| fs::read_to_string(file).ok();
+    let home = read(folder("CODEX_HOME", ".codex").join("config.toml"));
+    let mut settings: Vec<String> = Vec::new();
+    if let Some(project) = project {
+        settings.push(read(project.join(".codex/config.toml"))?);
+    }
+    settings.extend(home);
+    codex_starts_with(&settings, &codex())
+}
+
+/// `settings` has the file that wins first.
+fn codex_starts_with(settings: &[String], models: &[Model]) -> Option<Usual> {
+    let value = |key: &str| settings.iter().find_map(|file| top_level(file, key));
+    // A profile can change all of these.
+    if value("profile").is_some() {
+        return None;
+    }
+    // Without a setting, Codex takes the first model it lists.
+    let model = value("model").or_else(|| Some(models.first()?.id.clone()))?;
+    let known = models.iter().find(|known| known.id == model);
+    // `fast` is the older name.
+    let tier = value("service_tier").filter(|tier| ["fast", SPEEDS[1]].contains(&tier.as_str()));
+    Some(Usual {
+        effort: value("model_reasoning_effort").or_else(|| known?.effort.clone()),
+        speed: tier.map(|_| SPEEDS[1].to_owned()),
+        model,
+    })
+}
+
+/// A text value from the part of a TOML file before its tables.
+fn top_level(toml: &str, key: &str) -> Option<String> {
+    let lines = toml.lines().map(str::trim);
+    let mut lines = lines.take_while(|line| !line.starts_with('['));
+    lines.find_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        let value = value.trim_start();
+        let quote = value.chars().next().filter(|c| ['"', '\''].contains(c))?;
+        let text = value[1..].split(quote).next()?;
+        (name.trim() == key).then(|| text.to_owned())
+    })
+}
+
+/// Asks Claude Code for its models, which it does not keep in a file as Codex does. Sends no
+/// message. Blocks; call it from a worker thread.
+pub fn refresh(tool: &Tool) -> Result<()> {
+    const FRESH: Duration = Duration::from_secs(60 * 60);
+    if tool.id != "claude" || preset("claude").is_none_or(|claude| claude.new != tool.new) {
+        return Ok(());
+    }
+    let file = claude_file();
+    let changed = fs::metadata(&file).and_then(|file| file.modified());
+    if changed.is_ok_and(|at| at.elapsed().is_ok_and(|age| age < FRESH)) {
+        return Ok(());
+    }
+    // Without the user's hooks and MCP servers it takes a third of a second.
+    let args = [
+        "claude",
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+        "--setting-sources",
+        "user",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+    ];
+    let hello =
+        json!({"type":"control_request","request_id":"models","request":{"subtype":"initialize"}});
+    let output = command::ask(&args.map(str::to_owned), &format!("{hello}\n"))?;
+    let models = output.lines().find_map(|line| {
+        let mut reply: Value = serde_json::from_str(line).ok()?;
+        let models = reply["response"]["response"]["models"].take();
+        models.is_array().then_some(models)
+    });
+    let models = models.context("Claude Code listed no models.")?;
+    let parent = file.parent().context("No folder")?;
+    fs::create_dir_all(parent)?;
+    let new = tempfile::NamedTempFile::new_in(parent)?;
+    serde_json::to_writer(&new, &json!({ "models": models }))?;
+    new.persist(file)?;
+    Ok(())
+}
+
+fn claude_file() -> PathBuf {
+    data_dir("LOCALAPPDATA").join("claude_models.json")
+}
+
+/// Claude Code's models, and each name it takes with the model behind it.
+fn claude() -> (Vec<Model>, Vec<(String, String)>) {
+    let listed = claude_listed(&fs::read_to_string(claude_file()).unwrap_or_default());
+    if !listed.0.is_empty() {
+        return listed;
+    }
+    let alias = |id: &str| Model {
+        id: id.into(),
+        efforts: efforts("claude"),
+        ..Default::default()
+    };
+    let aliases = ["opus", "fable", "sonnet", "haiku"];
+    (aliases.map(alias).into(), Vec::new())
+}
+
+fn claude_listed(text: &str) -> (Vec<Model>, Vec<(String, String)>) {
+    #[derive(Deserialize)]
+    struct Cache {
+        models: Vec<Entry>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Entry {
+        value: String,
+        resolved_model: Option<String>,
+        display_name: Option<String>,
+        /// Older models, which its own menu keeps apart.
+        #[serde(default)]
+        overflow: bool,
+        #[serde(default)]
+        supported_effort_levels: Vec<String>,
+    }
+    let Ok(Cache { models }) = serde_json::from_str(text) else {
+        return Default::default();
+    };
+    let behind = |entry: &Entry| Some((entry.value.clone(), entry.resolved_model.clone()?));
+    let ids = models.iter().filter_map(behind).collect();
+    let listed = models
+        .into_iter()
+        .filter(|entry| entry.value != "default" && !entry.overflow);
+    let model = |entry: Entry| Model {
+        id: entry.value,
+        name: entry.display_name,
+        efforts: entry.supported_effort_levels,
+        ..Default::default()
+    };
+    (listed.map(model).collect(), ids)
 }
 
 fn efforts(tool: &str) -> Vec<String> {
@@ -140,6 +348,8 @@ mod tests {
     #[test]
     fn a_replaced_command_offers_only_what_it_takes() {
         let mut claude = preset("claude").unwrap();
+        claude.models = vec!["opus".into(), "mine".into()];
+        let models = |tool: &Tool| offered(tool, Vec::new());
         assert!(models(&claude).iter().all(|model| model.efforts.len() == 5));
         let command = vec!["claude".into(), "{prompt}".into()];
         let resume = claude.resume.replace(command.clone());
@@ -147,6 +357,54 @@ mod tests {
         claude.resume = resume;
         claude.new = command;
         assert!(models(&claude).iter().all(|model| model.efforts.is_empty()));
-        assert_eq!(models(&claude).len(), 4);
+        assert_eq!(models(&claude).len(), 2);
+    }
+
+    #[test]
+    fn claude_names_its_models_and_the_one_it_starts_with() {
+        let (models, ids) = claude_listed(
+            r#"{"models":[
+                {"value":"default","resolvedModel":"claude-x-5","displayName":"Default (recommended)"},
+                {"value":"x","resolvedModel":"claude-x-5","displayName":"X 5","supportedEffortLevels":["low","max"]},
+                {"value":"claude-x-4","resolvedModel":"claude-x-4","displayName":"X 4","overflow":true}
+            ]}"#,
+        );
+        assert_eq!(models.len(), 1);
+        assert_eq!(
+            (&*models[0].id, models[0].name.as_deref()),
+            ("x", Some("X 5"))
+        );
+        assert_eq!(models[0].efforts, ["low", "max"]);
+        assert_eq!(ids[0], ("default".into(), "claude-x-5".into()));
+        assert!(claude_listed("").0.is_empty());
+    }
+
+    #[test]
+    fn codex_starts_with_its_settings_and_then_its_list() {
+        let model = |id: &str| Model {
+            id: id.into(),
+            effort: Some("low".into()),
+            ..Default::default()
+        };
+        let models = [model("a"), model("b")];
+        let usual = |settings: &[&str]| {
+            let settings: Vec<_> = settings.iter().map(|text| (*text).to_owned()).collect();
+            codex_starts_with(&settings, &models)
+        };
+        let expect = |model: &str, effort: &str, speed: Option<&str>| {
+            Some(Usual {
+                model: model.into(),
+                effort: Some(effort.into()),
+                speed: speed.map(str::to_owned),
+            })
+        };
+        assert_eq!(usual(&[]), expect("a", "low", None));
+        let home = "model = \"b\" # mine\nmodel_reasoning_effort='high'\nservice_tier = \"fast\"\n[x]\nmodel = \"no\"";
+        assert_eq!(usual(&[home]), expect("b", "high", Some("priority")));
+        assert_eq!(
+            usual(&["model=\"c\"", home]),
+            expect("c", "high", Some("priority"))
+        );
+        assert_eq!(usual(&["profile = \"work\"", home]), None);
     }
 }

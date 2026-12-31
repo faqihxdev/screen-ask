@@ -22,14 +22,15 @@
     use("Claude Code");
     expect("prompt", promptBox.placeholder === "Ask Claude Code about this selection…");
     target({ tool: "claude", project: null, thread: null });
-    const model = expected => expect(`model ${$("#model").title}`, $("#model").textContent === expected);
-    model("Default model");
+    // Claude's names and its default come from this computer.
+    const model = expected => expect(`model ${$("#model").title}`, expected.test($("#model").textContent));
+    model(/^\S/);
     $("#model").click();
     expect("model focus", document.activeElement.id === "findModel");
-    [...$("#models").children].find(row => row.textContent === "Opus").click();
+    [...$("#models").children].find(row => /^Opus/.test(row.textContent)).click();
     expect("no fast mode", !$("#fast").offsetHeight && $("#levels").offsetHeight);
     $("[data-level=high]").click();
-    model("Opus High");
+    model(/^Opus.* High$/);
     expect("chosen", JSON.stringify(modelPicker.selection()) === '{"instanceId":"claude","model":"opus","options":{"effort":"high"}}');
     $("#model").click();
     expect("model menu stayed open", $("#modelPicker").hidden && document.activeElement === promptBox);
@@ -51,7 +52,9 @@
     use("T3 Code");
     target({ tool: "t3", project: null, thread: null });
     expect("T3 Code", promptBox.placeholder === "Ask T3 about this selection…");
-    model("Default model");
+    model(/^Opus 5\.5 High$/);
+    expect("default", modelPicker.selection() === null && $("#model").title.includes("T3 default"));
+    expect("logo", $("#model .logo"));
     invoke("checked");
   } catch (error) {
     invoke("checked", { error: String(error) });

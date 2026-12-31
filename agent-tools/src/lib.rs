@@ -20,7 +20,7 @@ use std::{
 
 pub use command::{open, run};
 pub use history::{History, Message, history};
-pub use models::{Model, SPEEDS, models};
+pub use models::{Model, SPEEDS, Usual, models, refresh, usual};
 use presets::{BUILT_IN, preset};
 pub use steps::{THINKING, WRITING, step};
 

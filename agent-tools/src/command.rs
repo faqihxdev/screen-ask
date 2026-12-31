@@ -4,7 +4,7 @@ use std::{
     env,
     ffi::OsStr,
     fs::{self, File},
-    io::{self, Read, Seek},
+    io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
@@ -329,6 +329,35 @@ fn node_script(path: &Path) -> bool {
     path.extension().is_none() && first.starts_with("#!") && first.contains("node")
 }
 
+/// Runs a command with `input` on stdin and returns what it wrote.
+pub fn ask(args: &[String], input: &str) -> Result<String> {
+    const TIMEOUT: Duration = Duration::from_secs(20);
+    let (mut stdin, mut stdout) = (tempfile::tempfile()?, tempfile::tempfile()?);
+    stdin.write_all(input.as_bytes())?;
+    stdin.rewind()?;
+    let mut command = command(args)?;
+    command
+        .current_dir(working_folder(None)?)
+        .stdin(stdin)
+        .stdout(stdout.try_clone()?)
+        .stderr(Stdio::null());
+    quietly(&mut command);
+    wait(&mut command.spawn()?, TIMEOUT, &mut || Ok(()))?.context("No answer in time.")?;
+    Ok(read(&mut stdout)?)
+}
+
+/// Without a window, and in its own group so that everything it starts can be stopped.
+fn quietly(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+}
+
 fn execute(
     tool: &Tool,
     mut command: Command,
@@ -343,14 +372,7 @@ fn execute(
         .stdin(Stdio::null())
         .stdout(output.as_file().try_clone()?)
         .stderr(stderr.try_clone()?);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    quietly(&mut command);
     let mut child = command
         .spawn()
         .with_context(|| format!("Couldn’t start {}.", tool.name))?;
