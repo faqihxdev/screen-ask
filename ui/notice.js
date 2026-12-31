@@ -1,7 +1,7 @@
 "use strict";
 (async () => {
   const card = $("article"), heading = $("#title"), text = $("#body"), action = $("#action");
-  let current, timer, done = false, version = 0, sizing = Promise.resolve();
+  let current, timer, done = false, version = 0, sizing = styled;
 
   const close = act => {
     if (done) return;
@@ -45,7 +45,6 @@
   action.onclick = () => close(true);
   card.onclick = e => { if (current.opens && !e.target.closest("button")) close(true); };
   document.onkeydown = e => { if (e.key === "Escape" && !e.repeat) close(false); };
-  await styled;
   await refresh();
   for (const event of ["mouseenter","mouseleave","focusin","focusout"]) card.addEventListener(event, () => requestAnimationFrame(schedule));
   window.addEventListener("blur",schedule);

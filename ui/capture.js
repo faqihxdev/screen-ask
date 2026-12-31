@@ -527,6 +527,7 @@ async function initialize() {
   if (refresh) routes.refresh(tools.find(t => t.id === "t3"));
 }
 initialize().catch(async () => {
+  await styled;
   ready = false;
   $("#area").setAttribute("aria-pressed", "false");
   document.querySelectorAll("nav button:not(#close)").forEach(b => b.disabled = true);

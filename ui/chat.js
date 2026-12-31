@@ -20,6 +20,7 @@ window.refreshChat = async () => {
   if (drawing) return;
   drawing = true;
   try {
+    await styled;
     while (stale) {
       stale = false;
       const known = Object.fromEntries([...rows].map(([id,row]) => [id,row.rev]));
@@ -216,7 +217,6 @@ for (const [name,x,y] of [["North",0,-1],["South",0,1],["West",-1,0],["East",1,0
 }
 
 (async () => {
-  await styled;
   await window.refreshChat();
   loaded = true;
   (form.hidden ? list : box).focus();
