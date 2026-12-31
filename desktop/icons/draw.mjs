@@ -168,7 +168,7 @@ function svg(size, [top, left, right, bottom]) {
 `;
 }
 
-// The README pictures carry copies of the mark: coloured in the diagram, neutral in the app's notification.
+// The architecture diagram carries a copy of the mark.
 function place(file, at, shades) {
   const url = new URL(`../../docs/images/${file}`, import.meta.url);
   const text = readFileSync(url, "utf8");
@@ -193,5 +193,4 @@ save("ScreenAsk.icns", icns(png(1024, draw(640, DARK, { margin: 192, tile: TILE 
 save("template.png", png(36, draw(32, TINTED, { margin: 2 })));
 save("logo.svg", svg(48, DARK));
 save("../../ui/logo.svg", svg(20, NEUTRAL));
-place("architecture.svg", "433 130", DARK);
-place("screenask-demo.svg", "19 18", NEUTRAL);
+place("architecture.svg", "392 113", DARK);
