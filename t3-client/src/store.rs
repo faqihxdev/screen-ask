@@ -13,6 +13,11 @@ pub fn cli() -> PathBuf {
         .join(if cfg!(windows) { "t3.cmd" } else { "t3" })
 }
 
+/// Whether a connection is stored. On macOS this never asks the user, which reading it can.
+pub fn stored() -> bool {
+    platform::stored()
+}
+
 pub fn read() -> Option<String> {
     let bytes = platform::load().ok()?;
     let data = std::str::from_utf8(&bytes).ok()?;
@@ -98,6 +103,9 @@ mod platform {
             Ok(bytes)
         }
     }
+    pub fn stored() -> bool {
+        super::read().is_some()
+    }
     pub fn load() -> Result<Vec<u8>> {
         crypt(&fs::read(path()?)?, false)
     }
@@ -117,12 +125,36 @@ mod platform {
 #[cfg(target_os = "macos")]
 mod platform {
     use super::*;
-    use security_framework::passwords::{get_generic_password, set_generic_password};
+    use security_framework::{
+        item::{ItemClass, ItemSearchOptions},
+        passwords::{get_generic_password, set_generic_password},
+    };
+    use std::sync::Mutex;
     const SERVICE: &str = "dev.faqihx.screenask";
     fn account() -> Result<String> {
         Ok(fs::read_to_string(home().join("userdata/environment-id"))?
             .trim()
             .to_owned())
+    }
+    pub fn stored() -> bool {
+        // While macOS asks the user about one read, every other Keychain call waits for the answer.
+        static FOUND: Mutex<Option<String>> = Mutex::new(None);
+        let Ok(account) = account() else {
+            return false;
+        };
+        if FOUND.lock().unwrap().as_ref() == Some(&account) {
+            return true;
+        }
+        let found = ItemSearchOptions::new()
+            .class(ItemClass::generic_password())
+            .service(SERVICE)
+            .account(&account)
+            .search()
+            .is_ok();
+        if found {
+            *FOUND.lock().unwrap() = Some(account);
+        }
+        found
     }
     pub fn load() -> Result<Vec<u8>> {
         Ok(get_generic_password(SERVICE, &account()?)?)

@@ -51,6 +51,16 @@ impl std::fmt::Display for Unconfirmed {
     }
 }
 
+/// There is no stored connection, or the user keeps it from this app.
+#[derive(Debug)]
+pub struct Unreadable;
+
+impl std::fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Connect from the ScreenAsk menu.")
+    }
+}
+
 pub struct Submission {
     pub destination: Destination,
     pub message: String,
@@ -71,11 +81,13 @@ pub struct Update {
     pub text: Option<String>,
 }
 
+/// Only connecting again helps.
 pub fn expired(error: &anyhow::Error) -> bool {
-    matches!(
-        error.downcast_ref::<ureq::Error>(),
-        Some(ureq::Error::StatusCode(401 | 403))
-    )
+    error.is::<Unreadable>()
+        || matches!(
+            error.downcast_ref::<ureq::Error>(),
+            Some(ureq::Error::StatusCode(401 | 403))
+        )
 }
 
 fn deep_link(raw: &str) -> Option<String> {
