@@ -75,6 +75,7 @@ fn uploads_then_replies_once_even_if_confirmation_is_missing() {
                 quiet: false,
                 link: None,
             }),
+            model: None,
             message: "Question".into(),
             png: b"test pixels".to_vec().into(),
             request_id: uuid::Uuid::new_v4(),
@@ -153,7 +154,7 @@ fn typed_reply_continues_the_same_thread_once_and_waits_for_its_own_run() {
 }
 
 #[test]
-fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
+fn a_scratch_thread_starts_with_the_chosen_model_and_can_settle() {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut client = local_client(&server);
     let service = thread::spawn(move || {
@@ -165,7 +166,8 @@ fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
             "/mcp",
             json!({"providers":[
                 {"providerInstanceId":"claudeAgent","models":[model]},
-                {"providerInstanceId":"antigravity","models":[{"id":"claude-opus-5-5"}]}
+                {"providerInstanceId":"antigravity","models":[{"id":"claude-opus-5-5"}]},
+                {"providerInstanceId":"off","canRunChildTask":false,"models":[{"id":"auto"}]}
             ]}),
         );
         assert_eq!(catalog["name"], "orchestrator_capabilities");
@@ -175,7 +177,7 @@ fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
             json!({"attachmentId":"image","relativeUrl":"/upload"}),
         );
         exchange(&server, "/upload", Value::Null);
-        let request = exchange(&server, "/mcp", json!({"threadId":"quick","runId":"r"}));
+        let request = exchange(&server, "/mcp", json!({"threadId":"new","runId":"r"}));
         assert_eq!(request["name"], "t3_thread_launch");
         let args = &request["arguments"];
         assert_eq!(args["scratch"], true);
@@ -184,27 +186,25 @@ fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
             args["modelSelection"],
             json!({"instanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}})
         );
-        assert!(args["message"].as_str().unwrap().ends_with("What time?"));
+        assert_eq!(args["message"], "What time?");
         for field in ["projectId", "threadId", "runtimeMode", "interactionMode"] {
             assert!(args.get(field).is_none())
         }
-        let idle = json!({"threadId":"quick","latestRunId":"r","pendingRequestCount":0,"status":"completed"});
+        let idle = json!({"threadId":"new","latestRunId":"r","pendingRequestCount":0,"status":"completed"});
         let check = exchange(&server, "/mcp", json!({"thread":idle}));
         assert_eq!(check["name"], "t3_thread_read");
         for action in ["settle", "unsettle"] {
             let call = exchange(&server, "/mcp", json!({}));
             assert_eq!(call["name"], "t3_thread_organize");
-            assert_eq!(
-                call["arguments"],
-                json!({"threadId":"quick","action":action})
-            );
+            assert_eq!(call["arguments"], json!({"threadId":"new","action":action}));
         }
     });
     let models = client.models("").unwrap();
-    let mut selection: crate::QuickModel = serde_json::from_value(json!({
+    let mut selection: crate::ModelChoice = serde_json::from_value(json!({
         "instanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}
     }))
     .unwrap();
+    assert_eq!(models.len(), 2);
     assert!(models[0].accepts(&selection));
     selection.options.insert("fastMode".into(), true.into());
     assert!(!models[0].accepts(&selection), "Fast mode is never offered");
@@ -214,14 +214,42 @@ fn quick_answer_uses_its_own_model_and_reopens_only_its_scratch_thread() {
     selection.instance_id = "claudeAgent".into();
     let launch = client
         .launch(&Submission {
-            destination: Destination::Quick(selection),
+            destination: Destination::New(None),
+            model: Some(selection),
             message: "What time?".into(),
             png: b"test pixels".to_vec().into(),
             request_id: uuid::Uuid::new_v4(),
         })
         .unwrap();
-    assert!(client.settle_answer(&launch).unwrap());
-    client.reopen_answer(&launch).unwrap();
+    assert!(client.settle(&launch).unwrap());
+    client.reopen(&launch).unwrap();
+    service.join().unwrap();
+}
+
+#[test]
+fn a_thread_tells_its_model_and_takes_another() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = local_client(&server);
+    let service = thread::spawn(move || {
+        let read = exchange(
+            &server,
+            "/mcp",
+            json!({"threadId":"t","modelSelection":{"instanceId":"codex","model":"gpt-6.3-astra",
+                "options":[{"id":"reasoningEffort","value":"high"},{"id":"serviceTier","value":"priority"}]}}),
+        );
+        assert_eq!(read["name"], "t3_thread_configure");
+        assert_eq!(read["arguments"], json!({"threadId":"t"}));
+        let set = exchange(&server, "/mcp", json!({"sequence":1}));
+        assert_eq!(
+            set["arguments"],
+            json!({"threadId":"t","modelSelection":{"instanceId":"codex","model":"gpt-6.3-astra",
+                "options":{"reasoningEffort":"low","serviceTier":"priority"}}})
+        );
+    });
+    let mut model = client.model("t").unwrap();
+    assert_eq!(model.options["reasoningEffort"], "high");
+    model.options.insert("reasoningEffort".into(), "low".into());
+    client.set_model("t", &model).unwrap();
     service.join().unwrap();
 }
 
@@ -386,7 +414,7 @@ fn history_pages_back_and_leaves_out_the_new_run() {
             &server,
             "/mcp",
             json!({"items":[
-                {"type":"user_message","runId":"a","position":2,"text":crate::quick_prompt("When?")}]}),
+                {"type":"user_message","runId":"a","position":2,"text":format!("{}When?", crate::follow::QUICK)}]}),
         );
         assert_eq!(earlier["arguments"]["beforePosition"], 5);
     });

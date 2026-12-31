@@ -19,6 +19,9 @@ pub struct Saved {
     pub folder: Option<PathBuf>,
     /// Milliseconds since 1970.
     pub updated: u64,
+    /// What it ran with last.
+    #[serde(default)]
+    pub model: Option<t3_client::ModelChoice>,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -131,6 +134,7 @@ mod tests {
             title: session.into(),
             folder: None,
             updated: 0,
+            model: None,
         }
     }
 

@@ -4,6 +4,7 @@
 
 mod command;
 mod history;
+mod models;
 mod output;
 mod presets;
 mod steps;
@@ -19,6 +20,7 @@ use std::{
 
 pub use command::{open, run};
 pub use history::{History, Message, history};
+pub use models::{Model, SPEEDS, models};
 use presets::{BUILT_IN, preset};
 pub use steps::{THINKING, WRITING, step};
 
@@ -58,7 +60,7 @@ pub struct ToolEntry {
     pub open: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<Output>,
-    /// Models offered for Quick answers. Empty means the tool's default model only.
+    /// Models to choose from. Empty means the tool's default, or the ones it is known to have.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub models: Option<Vec<String>>,
     #[serde(flatten)]
@@ -217,6 +219,8 @@ pub struct Request<'a> {
     /// Follow-ups typed in ScreenAsk have no image.
     pub image: Option<&'a Path>,
     pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
+    pub speed: Option<&'a str>,
 }
 
 /// What a run reports while it works.

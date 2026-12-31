@@ -40,6 +40,16 @@ async stage => {
     await until("thumbnail", () => $(".gone") && $("canvas")?.width === 80);
     expect("copy", last().querySelector(".copy").offsetHeight);
 
+    expect("model", $("#model").textContent === "Current model");
+    $("#model").click();
+    await until("models", () => $("[data-model*=astra]"));
+    $("[data-model*=astra]").click();
+    $("[data-level=high]").click();
+    $("#fast").click();
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect("model menu", $("#modelPicker").hidden && document.activeElement === box);
+    expect("chosen model", $("#model").textContent === "6.3 Astra High" && $("#model .bolt"));
+
     expect("empty box", !form.hidden && box.placeholder === "Reply" && send.disabled);
     type("And by train?");
     const height = box.offsetHeight;
@@ -52,6 +62,7 @@ async stage => {
     expect("retry", /Couldn’t send/.test(last().textContent) && !box.value);
     last().querySelector(".note button").click();
     await until("second reply", () => idle() && /Echo: And by train\?/.test(last().textContent));
+    expect("model kept", $("#model").textContent === "6.3 Astra High" && $("#model .bolt"));
     expect("question twice", document.querySelectorAll(".asked").length === 3);
 
     type("Closing");

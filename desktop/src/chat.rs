@@ -3,8 +3,9 @@ use crate::{
     State, capture, delivery, focus, glass, is_active, markdown,
     menu::Controls,
     notice::{self, Notice},
+    record,
     session::{Ask, Done, Event, Failure, Image, Message, Session},
-    worker,
+    tools, worker,
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,7 @@ use std::{
         atomic::{AtomicBool, Ordering::SeqCst},
     },
 };
+use t3_client::ModelChoice;
 use tauri::{
     AppHandle, Manager, Monitor, PhysicalPosition, UserAttentionType, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
@@ -50,6 +52,8 @@ struct Talk {
     turns: Vec<Turn>,
     busy: bool,
     draft: String,
+    /// Picked in the window for the next question.
+    picked: Option<ModelChoice>,
 }
 
 struct Turn {
@@ -93,6 +97,8 @@ pub struct Content {
     ready: bool,
     cut: bool,
     draft: String,
+    /// What the next question runs with. None when only the tool knows.
+    model: Option<ModelChoice>,
     items: Vec<Item>,
 }
 
@@ -210,6 +216,22 @@ impl Talk {
             && matches!(last, Some(Phase::Done(status)) if status == "waiting")
     }
 
+    /// What the next question runs with.
+    fn model(&self) -> Option<&ModelChoice> {
+        self.pending().or(self.session.model())
+    }
+
+    /// Picked now, or with a question that has not got there yet. The session does not have it.
+    fn pending(&self) -> Option<&ModelChoice> {
+        let waiting = |turn: &&Turn| {
+            matches!(turn.phase, Phase::Queued | Phase::Sending) || turn.undelivered()
+        };
+        let mut waiting = self.turns.iter().rev().take_while(waiting);
+        self.picked
+            .as_ref()
+            .or_else(|| waiting.find_map(|turn| turn.ask.model.as_ref()))
+    }
+
     fn current(&mut self) -> Option<&mut Turn> {
         self.turns.iter_mut().find(|turn| turn.running())
     }
@@ -307,11 +329,16 @@ impl Talk {
         let Some(at) = self.turns.iter().position(stuck) else {
             return false;
         };
+        let model = self.pending().cloned();
         let mut turn = self.turns.remove(at);
         turn.waits = matches!(
             turn.phase,
             Phase::Done(_) | Phase::Failed(Failure::Unchecked)
         );
+        if !turn.waits {
+            self.picked = None;
+            turn.ask.model = model;
+        }
         turn.phase = Phase::Queued;
         turn.rev += 1;
         let at = if turn.waits { at } else { self.turns.len() };
@@ -378,6 +405,7 @@ impl Chat {
                 turns: Vec::new(),
                 busy: false,
                 draft: String::new(),
+                picked: None,
             }),
             lifecycle: Mutex::default(),
             told: AtomicBool::default(),
@@ -391,8 +419,10 @@ impl Chat {
     }
 
     /// Adds a question. Returns whether the caller has to start the work.
-    fn push(&self, ask: Ask) -> bool {
+    fn push(&self, mut ask: Ask) -> bool {
         let mut talk = self.talk.lock().unwrap();
+        ask.model = ask.model.or_else(|| talk.pending().cloned());
+        talk.picked = None;
         talk.turns.push(Turn::new(ask));
         !std::mem::replace(&mut talk.busy, true)
     }
@@ -439,6 +469,10 @@ fn get(app: &AppHandle, window: &WebviewWindow) -> Result<Arc<Chat>, String> {
     chat.cloned().ok_or("Chat closed".into())
 }
 
+pub fn session(app: &AppHandle, window: &WebviewWindow) -> Result<Session, String> {
+    Ok(get(app, window)?.session())
+}
+
 /// The session's chat, or a new one. It becomes the latest either way.
 fn join(app: &AppHandle, session: Session) -> Arc<Chat> {
     let state = app.state::<State>();
@@ -452,7 +486,7 @@ fn join(app: &AppHandle, session: Session) -> Arc<Chat> {
             if let (Session::Tool(old), Session::Tool(new)) =
                 (&mut chat.talk.lock().unwrap().session, session)
             {
-                old.tool = new.tool;
+                old.update(new.tool);
             }
             chat
         }
@@ -710,7 +744,7 @@ fn open(app: &AppHandle, chat: &Arc<Chat>, monitor: Option<&Monitor>) -> Result<
     let (scale, place) = place(app, monitor)?;
     chat.told.store(false, SeqCst);
     let title = format!("{} · ScreenAsk", chat.session().name());
-    let window = crate::awake(WebviewWindowBuilder::new(
+    let window = crate::checkable(WebviewWindowBuilder::new(
         app,
         &chat.label,
         WebviewUrl::App("chat.html".into()),
@@ -792,6 +826,7 @@ pub fn chat_content(
         ready: talk.session.accepts() && !blocked,
         cut: talk.cut,
         draft: talk.draft.clone(),
+        model: talk.model().cloned(),
         items: talk.items(&known),
     })
 }
@@ -870,19 +905,47 @@ pub fn chat_draft(app: AppHandle, window: WebviewWindow, text: String) -> Result
     Ok(())
 }
 
+/// Runs the next question, and the ones after it, with another model.
+#[tauri::command]
+pub fn chat_model(app: AppHandle, window: WebviewWindow, model: ModelChoice) -> Result<(), String> {
+    let chat = get(&app, &window)?;
+    let mut talk = chat.talk.lock().unwrap();
+    let model = match &talk.session {
+        Session::Tool(command) => tools::fit(&command.tool, model),
+        _ => Some(model),
+    };
+    talk.picked = Some(model.ok_or("Choose an available model.")?);
+    drop(talk);
+    chat.tell(&app);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn chat_open(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let chat = get(&app, &window)?;
-    worker(&app, move |app| {
-        let mut state = chat.lifecycle.lock().unwrap();
-        let session = chat.session();
-        state.opened = true;
-        if state.settled && session.reopen().is_ok() {
-            state.settled = false;
-        }
-        session.open(&app);
-    });
+    worker(&app, move |app| visit(&app, &chat));
     Ok(())
+}
+
+/// Opens the session where it lives, and keeps it in the active list there.
+fn visit(app: &AppHandle, chat: &Chat) {
+    let mut state = chat.lifecycle.lock().unwrap();
+    let session = chat.session();
+    state.opened = true;
+    if state.settled && session.reopen().is_ok() {
+        state.settled = false;
+    }
+    session.open(app);
+}
+
+/// Opens a T3 thread, through its chat when there is one.
+pub fn open_thread(app: &AppHandle, thread: &str, link: Option<String>) {
+    let key = Some(record::key(tools::T3, thread));
+    let chats = app.state::<State>().chats.lock().unwrap().clone();
+    match chats.iter().find(|chat| chat.session().key() == key) {
+        Some(chat) => visit(app, chat),
+        None => delivery::open(app, link),
+    }
 }
 
 #[tauri::command]
@@ -901,7 +964,13 @@ pub async fn open_link(app: AppHandle, window: WebviewWindow, url: String) -> Re
 
 /// Opens a chat with a stand-in for a tool. Its first turn starts once the page can watch it.
 pub fn check(app: &AppHandle) -> Result<()> {
-    let chat = join(app, Session::Test { failed: false });
+    let chat = join(
+        app,
+        Session::Test {
+            failed: false,
+            model: None,
+        },
+    );
     let png = capture_core::Frame {
         width: 80,
         height: 40,
@@ -972,7 +1041,10 @@ mod tests {
     use super::*;
 
     fn talk() -> Talk {
-        let chat = Chat::new(Session::Test { failed: false });
+        let chat = Chat::new(Session::Test {
+            failed: false,
+            model: None,
+        });
         chat.push(Ask::new("Dinner?".into(), None));
         Arc::into_inner(chat).unwrap().talk.into_inner().unwrap()
     }
@@ -984,7 +1056,10 @@ mod tests {
     }
 
     fn session() -> Session {
-        Session::Test { failed: false }
+        Session::Test {
+            failed: false,
+            model: None,
+        }
     }
 
     #[test]
@@ -1006,6 +1081,79 @@ mod tests {
         assert!(talk.retry(id) && !talk.retry(id));
         assert_eq!(talk.next().unwrap().ask.unwrap().id, id);
         assert!(!talk.retry(id));
+    }
+
+    #[test]
+    fn a_picked_model_goes_with_the_next_question_and_then_stays() {
+        let model = |id: &str| ModelChoice {
+            instance_id: "codex".into(),
+            model: id.into(),
+            options: Default::default(),
+        };
+        let shown = |talk: &Talk| talk.model().map(|model| model.model.clone());
+        let chat = Chat::new(session());
+        chat.talk.lock().unwrap().picked = Some(model("a"));
+        chat.push(Ask::new("Dinner?".into(), None));
+        let mut talk = Arc::into_inner(chat).unwrap().talk.into_inner().unwrap();
+        assert!(talk.picked.is_none() && shown(&talk).as_deref() == Some("a"));
+        let job = talk.next().unwrap();
+        assert_eq!(job.ask.unwrap().model, Some(model("a")));
+        talk.finish(session(), Err(Failure::NotSent));
+        assert_eq!(shown(&talk).as_deref(), Some("a"));
+        // Another model can be why it works the second time.
+        talk.picked = Some(model("b"));
+        assert!(talk.retry(talk.turns[0].ask.id));
+        assert_eq!(talk.next().unwrap().ask.unwrap().model, Some(model("b")));
+        let sent = Session::Test {
+            failed: true,
+            model: Some(model("b")),
+        };
+        talk.apply(Event::Delivered(sent));
+        assert_eq!(shown(&talk).as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn the_model_shown_is_the_one_the_next_question_gets() {
+        let model = |id: &str| ModelChoice {
+            instance_id: "codex".into(),
+            model: id.into(),
+            options: Default::default(),
+        };
+        let with = |id: &str| Session::Test {
+            failed: false,
+            model: Some(model(id)),
+        };
+        let done = || Done {
+            status: "completed".into(),
+            text: Some("At 19:00.".into()),
+            image: None,
+        };
+        let chat = Chat::new(with("a"));
+        let ask = |text: &str| {
+            let shown = chat.talk.lock().unwrap().model().cloned();
+            chat.push(Ask::new(text.into(), None));
+            let mut talk = chat.talk.lock().unwrap();
+            let sent = talk.next().unwrap().ask.unwrap().model;
+            assert_eq!(sent.or(talk.session.model().cloned()), shown);
+            shown.unwrap().model
+        };
+        let finish = |session, result| chat.talk.lock().unwrap().finish(session, result);
+        let pick = |id| chat.talk.lock().unwrap().picked = Some(model(id));
+        pick("b");
+        assert_eq!(ask("Lost"), "b");
+        finish(with("a"), Err(Failure::NotSent));
+        assert_eq!(ask("Sent"), "b");
+        finish(with("b"), Ok(done()));
+        pick("c");
+        assert_eq!(ask("Sent too"), "c");
+        finish(with("c"), Ok(done()));
+        // The lost question does not bring its older choice back.
+        assert_eq!(ask("Last"), "c");
+        finish(with("c"), Ok(done()));
+        let mut talk = chat.talk.lock().unwrap();
+        let lost = talk.turns[0].ask.id;
+        assert!(talk.retry(lost));
+        assert_eq!(talk.next().unwrap().ask.unwrap().model, None);
     }
 
     #[test]

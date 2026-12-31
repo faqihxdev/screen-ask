@@ -9,7 +9,7 @@ use agent_tools::Settings;
 use anyhow::{Context, Result};
 use capture_core::{Frame, Selection};
 use std::sync::atomic::Ordering;
-use t3_client::{Client, Destination, Model};
+use t3_client::{Client, Model, ModelChoice};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 #[derive(PartialEq)]
@@ -23,7 +23,6 @@ struct Display {
 pub struct Frozen {
     image: Frame,
     monitor: tauri::Monitor,
-    models: Vec<Model>,
     display: Display,
     card: Card,
     /// Another app was in use, so it gets the keyboard back.
@@ -172,12 +171,11 @@ pub fn open_overlay(
     *app.state::<State>().frame.lock().unwrap() = Some(Frozen {
         image: frame,
         monitor: monitor.clone(),
-        models: Vec::new(),
         display,
         card,
         borrowed: !focus::active(),
     });
-    let window = crate::awake(WebviewWindowBuilder::new(
+    let window = crate::checkable(WebviewWindowBuilder::new(
         app,
         "capture",
         WebviewUrl::App("index.html".into()),
@@ -394,32 +392,56 @@ pub async fn cancel(window: WebviewWindow) {
     }
 }
 
+/// The models of T3 Code, or of the session in a chat window.
 #[tauri::command]
 pub async fn models(
     app: AppHandle,
     window: WebviewWindow,
     search: String,
 ) -> Result<Vec<Model>, String> {
-    if window.label() != "capture" || crate::smoke_test() || search.len() > 256 {
+    if search.len() > 256 {
         return Err("Unavailable".into());
     }
-    let models = tauri::async_runtime::spawn_blocking(move || Client::open(false)?.models(&search))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .ok_or("Couldn’t load models.")?;
-    if let Some(frame) = app.state::<State>().frame.lock().unwrap().as_mut() {
-        for model in &models {
-            if !frame
-                .models
-                .iter()
-                .any(|m| m.instance == model.instance && m.id == model.id)
-            {
-                frame.models.push(model.clone());
-            }
-        }
+    let session = match window.label() {
+        "capture" => None,
+        _ => Some(chat::session(&app, &window)?),
+    };
+    tauri::async_runtime::spawn_blocking(move || match session {
+        Some(session) => session.models(&search),
+        None if crate::smoke_test() => Ok(tools::sample_models()),
+        None => Client::open(false)?.models(&search),
+    })
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .ok_or("Couldn’t load models.".into())
+}
+
+/// What a thread or session runs with, for the capture that replies to it.
+#[tauri::command]
+pub async fn thread_model(
+    app: AppHandle,
+    window: WebviewWindow,
+    tool: String,
+    thread: String,
+) -> Result<Option<ModelChoice>, String> {
+    if window.label() != "capture" {
+        return Err("Invalid window".into());
     }
-    Ok(models)
+    if tool != tools::T3 {
+        let state = app.state::<State>();
+        let frame = state.frame.lock().unwrap();
+        let card = &frame.as_ref().ok_or("Capture closed.")?.card;
+        return Ok(card.session_model(&app, &tool, &thread));
+    }
+    if crate::smoke_test() {
+        return Err("Unavailable".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || Client::open(false)?.model(&thread))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(Some)
+        .map_err(|_| "Couldn’t read its model.".into())
 }
 
 #[tauri::command]
@@ -437,16 +459,12 @@ pub async fn submit(
     let mut slot = state.frame.lock().unwrap();
     let frozen = slot.as_ref().ok_or("Capture closed.")?;
     let tool = target.tool.clone();
+    let model = target.model.clone();
     let task = |to| Session::T3(Box::new(delivery::Task::new(to, &message)));
     let session = if tool != tools::T3 {
         Session::Tool(Box::new(frozen.card.command(&app, target, &message)?))
     } else if !frozen.card.t3 {
         return Err("Choose another tool.".into());
-    } else if let Some(selection) = target.quick {
-        if !frozen.models.iter().any(|m| m.accepts(&selection)) {
-            return Err("Choose an available Quick answer model.".into());
-        }
-        task(Destination::Quick(selection))
     } else {
         let places = state.destinations.lock().unwrap();
         task(places.resolve(target.project, target.thread)?)
@@ -460,7 +478,11 @@ pub async fn submit(
     });
     let _ = window.destroy();
     worker(&app, move |app| match frame.image.encode(selection) {
-        Ok(png) => chat::send(&app, session, Ask::new(message, Some(png)), &frame.monitor),
+        Ok(png) => {
+            let mut ask = Ask::new(message, Some(png));
+            ask.model = model;
+            chat::send(&app, session, ask, &frame.monitor);
+        }
         Err(_) => {
             notice::show(
                 &app,

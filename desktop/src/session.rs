@@ -1,6 +1,7 @@
 //! One agent session behind a chat, whichever tool runs it.
 use crate::{delivery, record, tools};
 use std::{borrow::Cow, path::PathBuf, sync::Arc, time::Duration};
+use t3_client::{Model, ModelChoice};
 use tauri::{AppHandle, Manager};
 
 #[derive(Clone)]
@@ -10,6 +11,7 @@ pub enum Session {
     /// Stands in for a tool in `--check-ui`. The second question fails once.
     Test {
         failed: bool,
+        model: Option<ModelChoice>,
     },
 }
 
@@ -20,6 +22,8 @@ pub struct Ask {
     pub image: Option<Image>,
     /// The same for every attempt, so T3 can tell a retry from a second question.
     pub id: uuid::Uuid,
+    /// Runs this question and the ones after it. None changes nothing.
+    pub model: Option<ModelChoice>,
 }
 
 #[derive(Clone)]
@@ -36,6 +40,7 @@ impl Ask {
             text,
             image: png.map(|png| Image::Unsent(png.into())),
             id: uuid::Uuid::new_v4(),
+            model: None,
         }
     }
 
@@ -134,7 +139,7 @@ impl Session {
         match self {
             Self::T3(task) => task.turn(app, ask, reconnect, sink),
             Self::Tool(command) => command.turn(app, ask.ok_or(Failure::Unchecked)?, sink),
-            Self::Test { failed } => test(app, ask, failed, sink),
+            Self::Test { failed, model } => test(app, ask, failed, model, sink),
         }
     }
 
@@ -152,6 +157,23 @@ impl Session {
         match self {
             Self::T3(task) => Some(&task.launch.as_ref()?.run_id),
             _ => None,
+        }
+    }
+
+    pub fn model(&self) -> Option<&ModelChoice> {
+        match self {
+            Self::T3(task) => task.model.as_ref(),
+            Self::Tool(command) => command.model.as_ref(),
+            Self::Test { model, .. } => model.as_ref(),
+        }
+    }
+
+    /// The models it can go on with. Blocks.
+    pub fn models(&self, search: &str) -> anyhow::Result<Vec<Model>> {
+        match self {
+            Self::T3(_) => t3_client::Client::open(false)?.models(search),
+            Self::Tool(command) => Ok(tools::models(&command.tool)),
+            Self::Test { .. } => Ok(tools::sample_models()),
         }
     }
 
@@ -233,7 +255,7 @@ impl Session {
         }
     }
 
-    /// Puts a finished Quick answer away in the tool. Returns whether it did.
+    /// Puts an answered Scratch thread away in T3. Returns whether it did.
     pub fn settle(&self) -> bool {
         matches!(self, Self::T3(task) if task.settle())
     }
@@ -251,6 +273,7 @@ fn test(
     app: &AppHandle,
     ask: Option<&Ask>,
     failed: &mut bool,
+    model: &mut Option<ModelChoice>,
     sink: Sink,
 ) -> Result<Done, Failure> {
     let text = ask.map_or("", |ask| &ask.text);
@@ -258,7 +281,11 @@ fn test(
     if !first && !std::mem::replace(failed, true) {
         return Err(Failure::NotSent);
     }
-    sink(Event::Delivered(Session::Test { failed: *failed }));
+    *model = ask.and_then(|ask| ask.model.clone()).or(model.take());
+    sink(Event::Delivered(Session::Test {
+        failed: *failed,
+        model: model.clone(),
+    }));
     if first {
         let message = |agent, text: &str, images| Message {
             agent,

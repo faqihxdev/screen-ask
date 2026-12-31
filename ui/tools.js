@@ -1,13 +1,11 @@
 "use strict";
 const toolPicker = (() => {
   const button = $("#tool"), panel = $("#toolPicker");
-  let current;
   const visible = () => !panel.hidden;
 
   function use(tool) {
-    current = tool;
     routes.use(tool);
-    quickPicker.use(tool);
+    modelPicker.use(tool);
     $("textarea").placeholder = "Ask " + (tool.models ? tool.name : "T3") + " about this selection…";
     $("textarea").setAttribute("aria-label","Ask " + tool.name);
     $("#send").setAttribute("aria-label","Send to " + tool.name + " (Enter)");
@@ -67,5 +65,5 @@ const toolPicker = (() => {
   document.addEventListener("pointerdown",e => {
     if (visible() && !panel.contains(e.target) && !button.contains(e.target) && !$("main").contains(e.target)) close();
   });
-  return {load,toggle,close,visible,handle,id:() => current.id};
+  return {load,toggle,close,visible,handle};
 })();

@@ -49,6 +49,8 @@ fn ask(id: &str) -> Result<Reply> {
                 prompt: "What colour is this square? Answer in one word.",
                 image: Some(&image),
                 model: None,
+                effort: None,
+                speed: None,
             };
             agent_tools::run(&request, &mut |_| ())
         });

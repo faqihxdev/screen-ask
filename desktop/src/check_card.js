@@ -22,12 +22,23 @@
     use("Claude Code");
     expect("prompt", promptBox.placeholder === "Ask Claude Code about this selection…");
     target({ tool: "claude", project: null, thread: null });
-    expect("models", quickPicker.selection().model === "sonnet" && $("#chooseModel").offsetWidth);
+    const model = expected => expect(`model ${$("#model").title}`, $("#model").textContent === expected);
+    model("Default model");
+    $("#model").click();
+    expect("model focus", document.activeElement.id === "findModel");
+    [...$("#models").children].find(row => row.textContent === "Opus").click();
+    expect("no fast mode", !$("#fast").offsetHeight && $("#levels").offsetHeight);
+    $("[data-level=high]").click();
+    model("Opus High");
+    expect("chosen", JSON.stringify(modelPicker.selection()) === '{"instanceId":"claude","model":"opus","options":{"effort":"high"}}');
+    $("#model").click();
+    expect("model menu stayed open", $("#modelPicker").hidden && document.activeElement === promptBox);
     routes.open();
     expect("folders", names("#projects .name") === "Why does this wrap?,Scratch,site,api");
     $("#projects [role=option]").click();
     target({ tool: "claude", project: "code/site", thread: "sample" });
     expect("route", $("#route").textContent === "Reply in site");
+    expect("a reply keeps its model", modelPicker.selection() === null);
     routes.open();
     [...document.querySelectorAll("#projects [role=option]")].at(-1).click();
     target({ tool: "claude", project: "code/api", thread: null });
@@ -35,12 +46,12 @@
 
     use("Gemini CLI");
     target({ tool: "gemini", project: null, thread: null });
-    expect("default model", quickPicker.selection().model === "" && !$("#chooseModel").offsetWidth);
+    expect("no models", modelPicker.selection() === null && !$("#model").offsetWidth);
 
     use("T3 Code");
     target({ tool: "t3", project: null, thread: null });
-    expect("T3 Code", promptBox.placeholder === "Ask T3 about this selection…" && $("#chooseModel").offsetWidth);
-    expect("model label", $("#askOnce").ariaLabel === $("#askOnce").title);
+    expect("T3 Code", promptBox.placeholder === "Ask T3 about this selection…");
+    model("Default model");
     invoke("checked");
   } catch (error) {
     invoke("checked", { error: String(error) });
