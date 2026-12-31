@@ -11,8 +11,11 @@ use crate::{
 use agent_tools::{Reply, Request, Settings, Status, Tool};
 use anyhow::Context;
 use serde_json::json;
-use std::path::PathBuf;
-use t3_client::{Destination, Model, ModelChoice};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+use t3_client::{Destination, EVERYWHERE, Model, ModelChoice};
 use tauri::{AppHandle, Manager};
 
 pub const T3: &str = "t3";
@@ -34,7 +37,12 @@ pub struct Choice {
     directory: Destinations,
     /// None when they have to be asked for. Empty when there is nothing to choose.
     models: Option<Vec<Model>>,
+    /// What new sessions start with, by project or folder.
+    defaults: Defaults,
 }
+
+/// None for a place whose default can't be known.
+type Defaults = BTreeMap<String, Option<ModelChoice>>;
 
 /// Where the page wants to send a capture.
 #[derive(serde::Deserialize)]
@@ -74,7 +82,7 @@ impl Card {
         let settings = serde_json::from_value(serde_json::json!({
             "default": T3,
             "folders": ["code/site", "code/api"],
-            "tools": {"claude": {}, "gemini": {"name": "Gemini CLI", "new": ["gemini", "{prompt}"]}}
+            "tools": {"claude": {"models": ["sonnet", "opus"]}, "gemini": {"name": "Gemini CLI", "new": ["gemini", "{prompt}"]}}
         }));
         Self::new(settings.expect("sample settings"), true)
     }
@@ -101,6 +109,7 @@ impl Card {
             name: "T3 Code".into(),
             directory: state.destinations.lock().unwrap().clone(),
             models: None,
+            defaults: t3_defaults(),
         });
         t3.into_iter()
             .chain(self.tools.iter().map(|tool| Choice {
@@ -108,7 +117,17 @@ impl Card {
                 name: tool.name.clone(),
                 directory: self.places(app, tool),
                 models: Some(models(tool)),
+                defaults: self.defaults(tool),
             }))
+            .collect()
+    }
+
+    fn defaults(&self, tool: &Tool) -> Defaults {
+        let folders = self.folders.iter();
+        let own = folders.filter(|folder| agent_tools::has_settings(tool, folder));
+        let own = own.map(|folder| (folder.to_string_lossy().into(), usual(tool, Some(folder))));
+        std::iter::once((EVERYWHERE.into(), usual(tool, None)))
+            .chain(own)
             .collect()
     }
 
@@ -155,7 +174,12 @@ impl Card {
                 command.title = thread.title;
                 thread.project
             }
-            Destination::New(project) => project,
+            Destination::New(project) => {
+                // The session then keeps the model that was on the card.
+                let folder = project.as_ref().map(|project| Path::new(&project.id));
+                command.model = usual(tool, folder);
+                project
+            }
         };
         command.folder = folder.map(|p| p.id.into());
         Ok(command)
@@ -164,6 +188,52 @@ impl Card {
 
 const EFFORT: &str = "effort";
 const SPEED: &str = "serviceTier";
+
+fn t3_defaults() -> Defaults {
+    if crate::smoke_test() {
+        let model = ModelChoice {
+            instance_id: "claudeAgent".into(),
+            model: "claude-opus-5-5".into(),
+            options: [(EFFORT.into(), "high".into())].into(),
+        };
+        return [(EVERYWHERE.into(), Some(model))].into();
+    }
+    let defaults = t3_client::defaults().into_iter();
+    defaults
+        .map(|(place, model)| (place, Some(model)))
+        .collect()
+}
+
+/// What a new T3 thread starts with.
+pub fn t3_default(project: Option<&str>) -> Option<ModelChoice> {
+    let mut defaults = t3_defaults();
+    let own = project.and_then(|project| defaults.remove(project));
+    own.or_else(|| defaults.remove(EVERYWHERE))?
+}
+
+/// What a tool's own settings start a new session with.
+fn usual(tool: &Tool, folder: Option<&Path>) -> Option<ModelChoice> {
+    let usual = agent_tools::usual(tool, folder)?;
+    let options = [(EFFORT, usual.effort), (SPEED, usual.speed)];
+    let choice = ModelChoice {
+        instance_id: tool.id.clone(),
+        model: usual.model,
+        options: options
+            .into_iter()
+            .filter_map(|(id, value)| Some((id.to_owned(), value?.into())))
+            .collect(),
+    };
+    Some(fit(tool, choice.clone()).unwrap_or(choice))
+}
+
+/// Brings the tools' own model lists up to date for the next capture.
+pub fn refresh_models(app: &AppHandle) {
+    crate::worker(app, |_| {
+        for tool in Settings::load().iter().flat_map(Settings::tools) {
+            let _ = agent_tools::refresh(&tool);
+        }
+    });
+}
 
 /// A tool's models in the shape of T3's, so the picker treats both alike.
 pub fn models(tool: &Tool) -> Vec<Model> {
@@ -183,9 +253,14 @@ pub fn models(tool: &Tool) -> Vec<Model> {
         Model {
             instance: tool.id.clone(),
             provider: tool.name.clone(),
+            driver: match tool.id.as_str() {
+                "claude" => "claudeAgent".into(),
+                id => id.into(),
+            },
             label: model.name.unwrap_or_else(|| model.id.clone()),
             id: model.id,
             favorite: false,
+            pinned: model.pinned,
             options,
         }
     };
@@ -220,9 +295,11 @@ pub fn sample_models() -> Vec<Model> {
     let model = |instance: &str, id: &str, options| Model {
         instance: instance.into(),
         provider: instance.into(),
+        driver: instance.into(),
         id: id.into(),
         label: id.into(),
         favorite: false,
+        pinned: false,
         options,
     };
     let effort = json!({"id": "effort", "values": ["low", "high"], "default": "low"});

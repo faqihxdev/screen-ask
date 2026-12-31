@@ -173,6 +173,7 @@ fn main() {
                 );
             }
             settings::start(handle);
+            tools::refresh_models(handle);
             update::watch(handle);
             Ok(())
         })

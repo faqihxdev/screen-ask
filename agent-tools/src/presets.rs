@@ -58,8 +58,7 @@ pub fn preset(id: &str) -> Option<Tool> {
             ],
             &["claude", "--resume", "{session}"],
             Output::Claude,
-            // Aliases follow the latest model. The other tools only take versioned names.
-            &["sonnet", "opus", "haiku", "fable"],
+            &[],
         ),
         "codex" => tool(
             "Codex",

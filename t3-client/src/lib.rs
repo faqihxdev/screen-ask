@@ -5,7 +5,7 @@ mod pairing;
 mod settle;
 pub use directory::{Directory, Thread};
 pub use follow::{Message, Progress, Step, asked};
-pub use models::{Model, ModelChoice};
+pub use models::{EVERYWHERE, Model, ModelChoice, defaults};
 mod rpc;
 #[cfg(feature = "perf")]
 pub use rpc::measure_delivery;

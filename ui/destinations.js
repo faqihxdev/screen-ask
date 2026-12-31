@@ -90,6 +90,7 @@ const routes = (() => {
     threadText = null;
     rendered = null;
     display();
+    modelPicker.redraw();
     if (!picker.hidden) populate();
   }
 
@@ -117,7 +118,7 @@ const routes = (() => {
     thread = t;
     close();
     display();
-    modelPicker.use(tool,t);
+    modelPicker.use(tool,t,p.id);
     $("form [role=alert]").hidden = true;
     layout();
   }

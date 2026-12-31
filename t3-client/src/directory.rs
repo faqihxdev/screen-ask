@@ -19,6 +19,8 @@ pub struct Thread {
 #[derive(Default, Clone, Serialize)]
 pub struct Directory {
     pub projects: Vec<Project>,
+    /// The project behind Scratch, which can have settings of its own.
+    pub scratch: Option<String>,
     pub threads: Vec<Thread>,
     pub unavailable: bool,
 }
@@ -92,6 +94,7 @@ impl Client {
             },
         );
         directory.unavailable = result.is_err();
+        directory.scratch = scratch;
         Ok(directory)
     }
 }

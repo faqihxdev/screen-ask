@@ -131,12 +131,18 @@ export function Checkout() {
       const threads = [thread("a","Speed up product search",store,34),thread("b","Retry failed webhooks",api,150)];
       const tool = (id,name) => ({id,name,
         directory:{projects:[store,api,docs],threads,history:{thread:"a",project:"storefront"}},
-        models:id === "t3" ? null : ["sonnet","opus","haiku","fable"].map(model => ({instance:id,provider:name,id:model,label:model,favorite:false,
-          options:[{id:"effort",values:["low","medium","high","xhigh","max"]}]}))});
+        defaults:{t3:{"*":{instanceId:"codex",model:"gpt-6.3-astra",options:{effort:"high"}}},
+          claude:{"*":{instanceId:id,model:"sonnet",options:{effort:"medium"}}}}[id] || {},
+        models:id === "t3" ? null : this.models().filter(model => model.instance === id)});
       return {width:innerWidth * devicePixelRatio,height:innerHeight * devicePixelRatio,refresh:false,previous:null,tool:"t3",
         tools:[tool("t3","T3 Code"),tool("claude","Claude Code"),tool("codex","Codex"),tool("antigravity","Antigravity")]};
     },
-    models: () => [],
+    models() {
+      const model = (instance,driver,id,label) => ({instance,driver,id,label,provider:"",favorite:false,
+        options:[{id:"effort",values:["low","medium","high","xhigh","max"]}]});
+      return [model("codex","codex","gpt-6.3-astra","GPT-6.3 Astra"),
+        ...["Opus 5.5","Fable 5.2","Sonnet 5.5","Haiku 5.5"].map(label => model("claude","claudeAgent",label.split(" ")[0].toLowerCase(),label))];
+    },
     async pixels() {
       const image = await createImageBitmap(await (await fetch("frame.png")).blob());
       const canvas = new OffscreenCanvas(image.width,image.height);

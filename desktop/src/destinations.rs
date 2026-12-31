@@ -73,6 +73,7 @@ impl Destinations {
                 project: recent.map(|p| p.id.clone()),
             },
             directory: Directory {
+                scratch: None,
                 projects: folders.iter().map(|f| project(f, folders)).collect(),
                 threads,
                 ..Default::default()
@@ -90,6 +91,10 @@ impl Destinations {
         if let Some(bytes) = file(app).and_then(|path| fs::read(path).ok()) {
             self.history = serde_json::from_slice(&bytes).unwrap_or_default();
         }
+    }
+
+    pub fn scratch(&self) -> Option<&str> {
+        self.directory.scratch.as_deref()
     }
 
     pub fn latest(&self) -> Option<&Thread> {

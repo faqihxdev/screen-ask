@@ -26,12 +26,22 @@ When you reply to a session, the chat shows up to 200 of its last messages, incl
 
 ScreenAsk only reads those folders, and follows `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. If a tool changes how it saves sessions, the chat falls back to what you asked through ScreenAsk.
 
-The chip beside the send button picks the model, its reasoning and its speed. **Default model** leaves them to the tool's own settings.
+The chip beside the send button picks the model, its reasoning and its speed. ScreenAsk remembers your last pick for each tool.
+
+Until you pick one, the chip shows what the tool itself starts with. The list tags that model, for example **Codex default**, and clicking it goes back to following the tool:
+
+| Tool | Where its default comes from |
+| --- | --- |
+| T3 Code | The default model in its settings, for all projects or the one you chose |
+| Claude Code | The folder's settings, then yours, then the default Claude Code lists for your account |
+| Codex | Your `config.toml`, then the first model Codex lists for your account |
+
+When ScreenAsk can't tell, the list has a **Default model** row instead. That happens when you replace the built-in command, when a folder's `.codex/config.toml` picks a model, or when a folder's Claude Code settings set `ANTHROPIC_` variables. The tool then picks the model itself.
 
 | Tool | Models | Reasoning | Fast |
 | --- | --- | --- | --- |
 | T3 Code | The ones T3 Code offers | Where the model has levels | Where the model has it |
-| Claude Code | The latest Sonnet, Opus, Haiku and Fable | Low to Max | No |
+| Claude Code | The latest ones Claude Code lists for your account. ScreenAsk asks it about once an hour, without sending a message | Low to Max | No |
 | Codex | The ones Codex lists for your account in `~/.codex/models_cache.json` | Where the model has levels | New sessions only. Codex keeps the speed a session started with |
 | Anything else | `models` in the settings file | No | No |
 
@@ -121,6 +131,8 @@ ScreenAsk keeps these in `%LOCALAPPDATA%\dev.faqihx.screenask` on Windows and `~
 - `chats`: for each session in `sessions.json`, your questions and the replies, so the chat has something to show when the tool keeps no history. They go when the session leaves that list. For T3 Code it only notes which capture belongs to which run, for 3 days.
 - `chat-window.json`: the size and position of the last chat window you moved.
 - `sessions.json`: the last 20 sessions of each tool that can resume, with their id, folder, model, time and the first line of your question.
+
+The models Claude Code lists are in `claude_models.json`, in `%LOCALAPPDATA%\ScreenAsk` on Windows and `~/Library/Application Support/ScreenAsk` on macOS.
 
 ## Check a tool
 

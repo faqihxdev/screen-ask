@@ -65,7 +65,7 @@ async function overlay(browser) {
     const speed = { id: "serviceTier", values: ["default", "priority"], default: "default" };
     const fast = { instanceId: "codex", model: "gpt-6.3-astra", options: { effort: "high", serviceTier: "priority" } };
     localStorage.setItem("screenask.models.v1", JSON.stringify({ tools: { t3: fast }, options: {} }));
-    const model = (instance, provider, id, label, favorite, options) => ({ instance, provider, id, label, favorite, options });
+    const model = (instance, provider, id, label, favorite, options) => ({ instance, provider, driver: instance, id, label, favorite, options });
     const models = [
       model("claudeAgent", "Claude", "claude-opus-5-5", "Claude Opus 5.5", true, [effort]),
       model("antigravity", "Antigravity", "gemini-4-neon", "Gemini 4 Neon", true, [effort]),
@@ -75,7 +75,7 @@ async function overlay(browser) {
     ];
     const w = Math.round(innerWidth * devicePixelRatio), h = Math.round(innerHeight * devicePixelRatio);
     window.__TAURI__ = { core: { invoke: async (cmd, args) => {
-      if (cmd === "metadata") return { width: w, height: h, tool: "t3", tools: [{ id: "t3", name: "T3 Code", models: null, directory: { projects: [trips, brief, dictate], threads, history: { thread: "c", project: "1" } } }], refresh: false, previous: null };
+      if (cmd === "metadata") return { width: w, height: h, tool: "t3", tools: [{ id: "t3", name: "T3 Code", models: null, defaults: { "*": { instanceId: "claudeAgent", model: "claude-opus-5-5", options: { effort: "high" } } }, directory: { projects: [trips, brief, dictate], threads, history: { thread: "c", project: "1" } } }], refresh: false, previous: null };
       if (cmd === "pixels") return window.frame(w, h);
       if (cmd === "models") return models.filter((m) => (m.label + m.provider).toLowerCase().includes((args.search || "").toLowerCase()));
       if (cmd === "reveal") window.loaded = args.loaded;

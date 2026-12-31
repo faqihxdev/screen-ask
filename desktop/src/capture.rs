@@ -9,7 +9,7 @@ use agent_tools::Settings;
 use anyhow::{Context, Result};
 use capture_core::{Frame, Selection};
 use std::sync::atomic::Ordering;
-use t3_client::{Client, Model, ModelChoice};
+use t3_client::{Client, Destination, Model, ModelChoice};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 #[derive(PartialEq)]
@@ -66,6 +66,7 @@ pub fn start(app: &AppHandle) {
             return;
         };
         record::prune(&app);
+        tools::refresh_models(&app);
         if popups(&app, false) {
             std::thread::sleep(std::time::Duration::from_millis(70));
         }
@@ -460,14 +461,21 @@ pub async fn submit(
     let frozen = slot.as_ref().ok_or("Capture closed.")?;
     let tool = target.tool.clone();
     let model = target.model.clone();
-    let task = |to| Session::T3(Box::new(delivery::Task::new(to, &message)));
     let session = if tool != tools::T3 {
         Session::Tool(Box::new(frozen.card.command(&app, target, &message)?))
     } else if !frozen.card.t3 {
         return Err("Choose another tool.".into());
     } else {
         let places = state.destinations.lock().unwrap();
-        task(places.resolve(target.project, target.thread)?)
+        let to = places.resolve(target.project, target.thread)?;
+        let model = match &to {
+            Destination::New(None) => tools::t3_default(places.scratch()),
+            Destination::New(Some(project)) => tools::t3_default(Some(&project.id)),
+            Destination::Reply(_) => None,
+        };
+        let mut task = delivery::Task::new(to, &message);
+        task.model = model;
+        Session::T3(Box::new(task))
     };
     let frame = slot.take().ok_or("Capture closed.")?;
     drop(slot);
