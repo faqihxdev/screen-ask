@@ -50,6 +50,7 @@ pub struct View {
     connect: Option<&'static str>,
     login: bool,
     shortcut: Option<&'static str>,
+    ask_shortcut: Option<&'static str>,
     problem: Option<Problem>,
 }
 
@@ -235,6 +236,10 @@ fn view(app: &AppHandle, mut problem: Option<Problem>) -> View {
             .state::<menu::Controls>()
             .registered
             .then_some(menu::SHORTCUT),
+        ask_shortcut: app
+            .state::<menu::Controls>()
+            .registered_ask
+            .then_some(menu::ASK_SHORTCUT),
         problem,
     }
 }
@@ -253,6 +258,7 @@ fn sample() -> View {
         connect: Some("Connect"),
         login: true,
         shortcut: Some(menu::SHORTCUT),
+        ask_shortcut: Some(menu::ASK_SHORTCUT),
         problem: None,
     }
 }

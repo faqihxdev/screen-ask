@@ -77,7 +77,7 @@ fn uploads_then_replies_once_even_if_confirmation_is_missing() {
             }),
             model: None,
             message: "Question".into(),
-            png: b"test pixels".to_vec().into(),
+            png: Some(b"test pixels".to_vec().into()),
             request_id: uuid::Uuid::new_v4(),
         });
         if confirmed {
@@ -217,12 +217,39 @@ fn a_scratch_thread_starts_with_the_chosen_model_and_can_settle() {
             destination: Destination::New(None),
             model: Some(selection),
             message: "What time?".into(),
-            png: b"test pixels".to_vec().into(),
+            png: Some(b"test pixels".to_vec().into()),
             request_id: uuid::Uuid::new_v4(),
         })
         .unwrap();
     assert!(client.settle(&launch).unwrap());
     client.reopen(&launch).unwrap();
+    service.join().unwrap();
+}
+
+#[test]
+fn text_only_launch_skips_upload_and_omits_attachments() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = local_client(&server);
+    let service = thread::spawn(move || {
+        let request = exchange(&server, "/mcp", json!({"threadId":"quick","runId":"r1"}));
+        assert_eq!(request["name"], "t3_thread_launch");
+        assert_eq!(request["arguments"]["scratch"], true);
+        assert_eq!(request["arguments"]["message"], "Quick question");
+        assert!(request["arguments"].get("attachments").is_none());
+    });
+    let launch = client
+        .launch(&Submission {
+            destination: Destination::New(None),
+            model: None,
+            message: "Quick question".into(),
+            png: None,
+            request_id: uuid::Uuid::new_v4(),
+        })
+        .unwrap();
+    assert_eq!(
+        (launch.thread_id.as_str(), launch.run_id.as_str()),
+        ("quick", "r1")
+    );
     service.join().unwrap();
 }
 

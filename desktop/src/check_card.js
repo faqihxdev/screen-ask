@@ -11,7 +11,16 @@
     select({ x: 40, y: 200, w: 300, h: 160 });
     expect("tool button", $("#tool").offsetWidth > 60 && $("#tool span").textContent === "T3 Code");
     expect("footer", $("footer").scrollWidth <= $("footer").clientWidth);
+    expect("arrow tool", $("#arrow").offsetWidth > 0 && $("#copy").offsetWidth > 0);
+    $("#arrow").click();
+    expect("arrow active", $("#arrow").getAttribute("aria-pressed") === "true");
+    $("#arrow").click();
+    expect("arrow cleared", $("#arrow").getAttribute("aria-pressed") === "false");
     target({ tool: "t3", project: null, thread: null });
+    routes.open();
+    expect("current t3 group", names("#projects .group").startsWith("Current in T3") &&
+      names("#projects .name").startsWith("ScreenAsk development"));
+    routes.close();
 
     $("#tool").click();
     expect("menu", $("#toolPicker").offsetHeight > 100 && names("#toolPicker button") === "T3 Code,Claude Code,Gemini CLI");

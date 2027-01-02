@@ -5,7 +5,9 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use t3_client::{Client, Destination, Directory, Launch, Project, Submission, Thread};
+use t3_client::{
+    Client, Destination, Directory, Launch, Project, Submission, Thread, match_active_thread,
+};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -79,6 +81,43 @@ impl Destinations {
                 ..Default::default()
             },
             loaded: None,
+        }
+    }
+
+    pub fn with_current(&self) -> Self {
+        let mut copy = self.clone();
+        if !crate::smoke_test() {
+            let titles = active_t3_titles();
+            copy.directory.current =
+                match_active_thread(&copy.directory.threads, &titles).map(str::to_owned);
+        }
+        copy
+    }
+
+    pub fn sample_t3() -> Self {
+        let project = Project {
+            id: "proj-app".into(),
+            title: "ScreenAsk".into(),
+        };
+        let thread = Thread {
+            id: "active-t3".into(),
+            title: "ScreenAsk development".into(),
+            project: Some(project.clone()),
+            updated: "2027-01-02T12:00:00Z".into(),
+            status: "completed".into(),
+            quiet: false,
+            link: None,
+        };
+        Self {
+            directory: Directory {
+                projects: vec![project],
+                scratch: None,
+                threads: vec![thread],
+                current: Some("active-t3".into()),
+                unavailable: false,
+            },
+            history: History::default(),
+            loaded: Some(Instant::now()),
         }
     }
 
@@ -188,7 +227,8 @@ pub async fn destinations(
     app: AppHandle,
     window: WebviewWindow,
 ) -> Result<Option<Destinations>, String> {
-    if window.label() != "capture" || crate::smoke_test() {
+    let valid = window.label() == "capture" || crate::chat::is_asking(&app, window.label());
+    if !valid || crate::smoke_test() {
         return Err("Invalid window".into());
     }
     let state = app.state::<State>();
@@ -211,7 +251,178 @@ pub async fn destinations(
             return Err("Unable to refresh destinations".into());
         }
     }
-    Ok(Some(state.destinations.lock().unwrap().clone()))
+    let data = state.destinations.lock().unwrap().clone();
+    Ok(Some(data.with_current()))
+}
+
+#[cfg(windows)]
+fn active_t3_titles() -> Vec<String> {
+    use windows::Win32::{
+        Foundation::{CloseHandle, HWND, LPARAM},
+        System::Threading::{
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        },
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+            IsWindowVisible,
+        },
+    };
+    use windows::core::{BOOL, PWSTR};
+
+    unsafe extern "system" fn visit(hwnd: HWND, param: LPARAM) -> BOOL {
+        if unsafe { !IsWindowVisible(hwnd).as_bool() } {
+            return BOOL(1);
+        }
+        let len = unsafe { GetWindowTextLengthW(hwnd) };
+        if len <= 0 || len > 512 {
+            return BOOL(1);
+        }
+        let mut pid = 0_u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid == 0 {
+            return BOOL(1);
+        }
+        let is_t3 = unsafe {
+            let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                return BOOL(1);
+            };
+            let mut path = [0_u16; 512];
+            let mut size = path.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(path.as_mut_ptr()),
+                &mut size,
+            )
+            .is_ok();
+            let _ = CloseHandle(handle);
+            ok && {
+                let full = String::from_utf16_lossy(&path[..size as usize]);
+                Path::new(&full)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.to_ascii_lowercase().starts_with("t3 code"))
+            }
+        };
+        if !is_t3 {
+            return BOOL(1);
+        }
+        let mut buf = vec![0_u16; len as usize + 1];
+        let written = unsafe { GetWindowTextW(hwnd, &mut buf) };
+        if written > 0 {
+            let title = String::from_utf16_lossy(&buf[..written as usize]);
+            let titles = unsafe { &mut *(param.0 as *mut Vec<String>) };
+            titles.push(title);
+        }
+        BOOL(1)
+    }
+
+    let mut titles = Vec::new();
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM((&raw mut titles) as isize)) };
+    titles
+}
+
+#[cfg(target_os = "macos")]
+fn active_t3_titles() -> Vec<String> {
+    use std::ffi::{CStr, c_char, c_void};
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> *const c_void;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFArrayGetCount(array: *const c_void) -> isize;
+        fn CFArrayGetValueAtIndex(array: *const c_void, index: isize) -> *const c_void;
+        fn CFDictionaryGetValue(dict: *const c_void, key: *const c_void) -> *const c_void;
+        fn CFStringCreateWithBytes(
+            alloc: *const c_void,
+            bytes: *const u8,
+            num_bytes: isize,
+            encoding: u32,
+            is_external: u8,
+        ) -> *const c_void;
+        fn CFStringGetCString(
+            string: *const c_void,
+            buffer: *mut c_char,
+            buffer_size: isize,
+            encoding: u32,
+        ) -> u8;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    const UTF8: u32 = 0x0800_0100;
+    const OPTION_ALL: u32 = 0;
+
+    unsafe fn cf_string(text: &str) -> *const c_void {
+        unsafe {
+            CFStringCreateWithBytes(
+                std::ptr::null(),
+                text.as_ptr(),
+                text.len() as isize,
+                UTF8,
+                0,
+            )
+        }
+    }
+
+    unsafe fn read_cf_string(ptr: *const c_void) -> Option<String> {
+        if ptr.is_null() {
+            return None;
+        }
+        let mut buf = [0 as c_char; 1024];
+        let ok = unsafe { CFStringGetCString(ptr, buf.as_mut_ptr(), buf.len() as isize, UTF8) };
+        if ok == 0 {
+            return None;
+        }
+        Some(
+            unsafe { CStr::from_ptr(buf.as_ptr()) }
+                .to_string_lossy()
+                .into_owned(),
+        )
+    }
+
+    let mut titles = Vec::new();
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(OPTION_ALL, 0);
+        if list.is_null() {
+            return titles;
+        }
+        let owner_key = cf_string("kCGWindowOwnerName");
+        let name_key = cf_string("kCGWindowName");
+        let count = CFArrayGetCount(list);
+        for i in 0..count {
+            let dict = CFArrayGetValueAtIndex(list, i);
+            if dict.is_null() {
+                continue;
+            }
+            let Some(owner) = read_cf_string(CFDictionaryGetValue(dict, owner_key)) else {
+                continue;
+            };
+            if !owner.to_ascii_lowercase().starts_with("t3 code") {
+                continue;
+            }
+            if let Some(name) = read_cf_string(CFDictionaryGetValue(dict, name_key))
+                && !name.is_empty()
+            {
+                titles.push(name);
+            }
+        }
+        if !owner_key.is_null() {
+            CFRelease(owner_key);
+        }
+        if !name_key.is_null() {
+            CFRelease(name_key);
+        }
+        CFRelease(list);
+    }
+    titles
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn active_t3_titles() -> Vec<String> {
+    Vec::new()
 }
 
 #[cfg(test)]
@@ -264,7 +475,7 @@ mod tests {
             model: None,
             message: "Private title".into(),
             request_id: uuid::Uuid::new_v4(),
-            png: vec![9].into(),
+            png: Some(vec![9].into()),
         };
         let mut launch = Launch {
             thread_id: "first".into(),

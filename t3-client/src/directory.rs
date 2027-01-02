@@ -22,7 +22,55 @@ pub struct Directory {
     /// The project behind Scratch, which can have settings of its own.
     pub scratch: Option<String>,
     pub threads: Vec<Thread>,
+    /// The thread currently visible in T3 Code's frontmost window, when detected.
+    pub current: Option<String>,
     pub unavailable: bool,
+}
+
+/// Matches Z-ordered T3 window titles (e.g. `"ScreenAsk / ScreenAsk development"`) to a writable
+/// thread in `threads`, preferring the frontmost window and active (non-quiet) threads on ties.
+pub fn match_active_thread<'a>(threads: &'a [Thread], titles: &[String]) -> Option<&'a str> {
+    for raw in titles {
+        let title = strip_app_suffix(raw.trim());
+        if title.is_empty() {
+            continue;
+        }
+        let mut best: Option<&Thread> = None;
+        for thread in threads {
+            let project = thread
+                .project
+                .as_ref()
+                .map_or("Scratch", |p| p.title.as_str());
+            let exact = title == format!("{project} / {}", thread.title)
+                || (thread.project.is_none() && title == thread.title);
+            if exact
+                && best.is_none_or(|prev| {
+                    (prev.quiet && !thread.quiet)
+                        || (prev.quiet == thread.quiet && thread.updated > prev.updated)
+                })
+            {
+                best = Some(thread);
+            }
+        }
+        if let Some(found) = best {
+            return Some(&found.id);
+        }
+    }
+    None
+}
+
+fn strip_app_suffix(title: &str) -> &str {
+    for suffix in [
+        " — T3 Code (Nightly)",
+        " - T3 Code (Nightly)",
+        " — T3 Code",
+        " - T3 Code",
+    ] {
+        if let Some(stripped) = title.strip_suffix(suffix) {
+            return stripped.trim();
+        }
+    }
+    title
 }
 
 impl Client {
@@ -146,5 +194,59 @@ mod tests {
         }
         row["projectId"] = "unknown".into();
         assert!(parse(&row).is_none());
+    }
+
+    #[test]
+    fn matches_frontmost_t3_window_title_even_with_slashes_in_thread_name() {
+        let project = Project {
+            id: "p1".into(),
+            title: "ScreenAsk".into(),
+        };
+        let thread =
+            |id: &str, title: &str, project: Option<Project>, updated: &str, quiet| Thread {
+                id: id.into(),
+                title: title.into(),
+                project,
+                updated: updated.into(),
+                status: "completed".into(),
+                quiet,
+                link: None,
+            };
+        let threads = vec![
+            thread(
+                "t1",
+                "UI / UX polish",
+                Some(project.clone()),
+                "2027-01-02T10:00:00Z",
+                false,
+            ),
+            thread("t2", "Quick note", None, "2027-01-02T11:00:00Z", false),
+            thread(
+                "t3",
+                "UI / UX polish",
+                Some(project),
+                "2027-01-02T09:00:00Z",
+                true,
+            ),
+        ];
+        assert_eq!(
+            match_active_thread(
+                &threads,
+                &["ScreenAsk / UI / UX polish — T3 Code (Nightly)".into()]
+            ),
+            Some("t1")
+        );
+        assert_eq!(
+            match_active_thread(&threads, &["Scratch / Quick note".into()]),
+            Some("t2")
+        );
+        assert_eq!(
+            match_active_thread(&threads, &["Quick note".into()]),
+            Some("t2")
+        );
+        assert_eq!(
+            match_active_thread(&threads, &["Unrelated / Window".into()]),
+            None
+        );
     }
 }

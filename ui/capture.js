@@ -9,8 +9,8 @@ const openPicker = () => [toolPicker,modelPicker].find(p => p.visible());
 let width, height;
 let rect, gesture, tool = null, sending = false;
 const edits = [];
-let ready = false, restoreTimer, press;
-let lastArea = null, inkEditedLast = false;
+let ready = false, restoreTimer, copyTimer, press;
+let lastArea = null, inkEditedLast = false, initialDraft = null, attachTitle = null;
 let frameWidth, frameHeight;
 const sx = () => width / frameWidth, sy = () => height / frameHeight;
 const whole = () => rect && rect.w === frameWidth && rect.h === frameHeight;
@@ -158,12 +158,14 @@ function drawMask(e) {
   positionMask(edit);
 }
 function visibleEdit(edit) {
-  return edit.line ? visibleStroke(edit.line) : !!clippedMask(edit.mask);
+  if (edit.line) return visibleStroke(edit.line);
+  if (edit.arrow) return visibleStroke(edit.arrow);
+  return !!clippedMask(edit.mask);
 }
 function tools() {
   $("#annotations").hidden = !rect;
   $("#undo").disabled = !rect || !edits.some(visibleEdit);
-  for (const [id, state] of [["area",!whole()],["full",whole()],["pen",tool==="pen"],["redact",tool==="redact"]]) {
+  for (const [id, state] of [["area",!whole()],["full",whole()],["pen",tool==="pen"],["arrow",tool==="arrow"],["redact",tool==="redact"]]) {
     $("#"+id).setAttribute("aria-pressed", Boolean(state));
   }
   box.classList.toggle("drawing",!!tool);
@@ -173,9 +175,10 @@ function tools() {
 function anchorInk(from, to) {
   const dx = ((from?.x || 0) - (to?.x || 0)) * sx();
   const dy = ((from?.y || 0) - (to?.y || 0)) * sy();
-  for (const {line} of edits) {
-    if (!line) continue;
-    for (const p of line) {
+  for (const edit of edits) {
+    const pts = edit.line || edit.arrow;
+    if (!pts) continue;
+    for (const p of pts) {
       p[0] += dx;
       p[1] += dy;
     }
@@ -189,35 +192,67 @@ function select(next) {
   marks.width = 0;
   if (rect && edits.length) redraw();
   tools();
+  if (rect && initialDraft && !promptBox.value) {
+    promptBox.value = initialDraft;
+    initialDraft = null;
+    promptBox.oninput();
+  }
+  updateSendState();
   layout();
   (rect ? promptBox : surface).focus();
 }
-function paint(points, added) {
-  const ctx = marks.getContext("2d");
+function strokePath(ctx, drawPath, added) {
   ctx.lineCap = ctx.lineJoin = "round";
-  ctx.beginPath();
-  ctx.moveTo(...points[0]);
-  for (const [x,y] of points.slice(1)) ctx.lineTo(x,y);
-  if (points.length === 1) ctx.lineTo(points[0][0]+0.01, points[0][1]);
   const layers = [["black",7],["white",4]];
-  // The outline of a piece added to a line goes under it, or it would cut into the piece before.
   if (added) layers.reverse();
   for (const [color,weight] of layers) {
     ctx.globalCompositeOperation = added && color === "black" ? "destination-over" : "source-over";
     ctx.strokeStyle = color;
     ctx.lineWidth = weight*sx();
+    drawPath();
     ctx.stroke();
   }
+  ctx.globalCompositeOperation = "source-over";
+}
+function paint(points, added) {
+  const ctx = marks.getContext("2d");
+  strokePath(ctx, () => {
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (const [x,y] of points.slice(1)) ctx.lineTo(x,y);
+    if (points.length === 1) ctx.lineTo(points[0][0]+0.01, points[0][1]);
+  }, added);
+}
+function paintArrow([[x0,y0],[x1,y1]]) {
+  const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+  if (len < 0.5) return;
+  const angle = Math.atan2(dy, dx), scale = sx();
+  const head = Math.max(6 * scale, Math.min(14 * scale, len * 0.55));
+  const spread = 0.49;
+  const lx = x1 - head * Math.cos(angle - spread), ly = y1 - head * Math.sin(angle - spread);
+  const rx = x1 - head * Math.cos(angle + spread), ry = y1 - head * Math.sin(angle + spread);
+  const ctx = marks.getContext("2d");
+  strokePath(ctx, () => {
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(rx, ry);
+  }, false);
 }
 function redraw() {
-  if (!edits.some(edit => edit.line)) {
+  if (!edits.some(edit => edit.line || edit.arrow)) {
     marks.width = 0;
     return;
   }
   const [, ,w,h] = bounds();
   marks.width = w;
   marks.height = h;
-  for (const {line} of edits) if (line) paint(line);
+  for (const edit of edits) {
+    if (edit.line) paint(edit.line);
+    else if (edit.arrow) paintArrow(edit.arrow);
+  }
 }
 function undo() {
   const index = edits.findLastIndex(visibleEdit);
@@ -257,13 +292,14 @@ document.addEventListener("click", e => {
     if (rect) promptBox.focus();
   }
 }, true);
-for (const id of ["pen","redact"]) $("#"+id).onclick = () => {
+for (const id of ["pen","arrow","redact"]) $("#"+id).onclick = () => {
   if (tool === id) return leaveTool();
   tool = id;
   tools();
   promptBox.focus();
 };
 $("#undo").onclick = undo;
+$("#copy").onclick = () => copyCrop();
 $("#close").onclick = () => invoke("cancel");
 function point(e) {
   return [(e.clientX-rect.x)*sx(), (e.clientY-rect.y)*sy()];
@@ -295,6 +331,10 @@ surface.onpointerdown = e => {
     edits.push({line:[point(e)]});
     if (edits.length === 1 || !marks.width) redraw();
     else paint(edits.at(-1).line);
+  } else if (mode === "arrow") {
+    const p = point(e);
+    edits.push({arrow:[p, p]});
+    redraw();
   } else {
     if (!document.body.classList.contains("clear")) gesture.bar = toolbar.getBoundingClientRect();
     if (mode === "new") {
@@ -316,6 +356,9 @@ surface.onpointermove = e => {
     if (Math.hypot(p[0]-line.at(-1)[0], p[1]-line.at(-1)[1]) < 1) return;
     line.push(p);
     paint(line.slice(-2), true);
+  } else if (mode === "arrow") {
+    edits.at(-1).arrow[1] = point(e);
+    redraw();
   } else if (mode === "move") {
     rect = {...old,x:clamp(old.x+a-x,0,frameWidth-old.w),y:clamp(old.y+b-y,0,frameHeight-old.h)};
   } else {
@@ -337,7 +380,7 @@ function abortGesture() {
   resetPreview();
   const {mode,old,id} = gesture;
   gesture = null;
-  if (mode === "pen" || mode === "redact") edits.pop().element?.remove();
+  if (mode === "pen" || mode === "arrow" || mode === "redact") edits.pop().element?.remove();
   rect = old;
   if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
   if (rect) redraw();
@@ -354,7 +397,11 @@ surface.onlostpointercapture = e => {
   const {mode,old} = gesture;
   gesture = null;
   if (!rect || rect.w < 4 || rect.h < 4) rect = old;
-  if (mode === "pen" || mode === "redact") inkEditedLast = true;
+  if (mode === "arrow") {
+    const [a, b] = edits.at(-1).arrow;
+    if (Math.hypot(b[0]-a[0], b[1]-a[1]) < 4) edits.pop();
+  }
+  if (mode === "pen" || mode === "arrow" || mode === "redact") inkEditedLast = true;
   else anchorInk(old,rect);
   if (rect && edits.length && mode !== "redact") redraw();
   tools();
@@ -363,7 +410,17 @@ surface.onlostpointercapture = e => {
 };
 document.onkeydown = e => {
   if (e.isComposing || e.keyCode === 229) return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="r") {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c" &&
+      ready && rect && !gesture && !sending && picker.hidden && !openPicker()) {
+    const el = document.activeElement;
+    const textSelected = (el?.tagName === "TEXTAREA" || el?.tagName === "INPUT") && el.selectionStart !== el.selectionEnd;
+    if (!textSelected) {
+      e.preventDefault();
+      if (!e.repeat) copyCrop();
+      return;
+    }
+  }
+  if (!attachTitle && (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="r") {
     e.preventDefault();
     openPicker()?.close();
     if (ready && rect && !e.repeat && !gesture && !sending && !document.body.classList.contains("clear")) routes.resumeLast();
@@ -379,7 +436,7 @@ document.onkeydown = e => {
     openPicker()?.close();
     return toggleControls();
   }
-  if (rect && !gesture && !form.hidden && !document.body.classList.contains("clear") &&
+  if (!attachTitle && rect && !gesture && !form.hidden && !document.body.classList.contains("clear") &&
       (e.ctrlKey || e.metaKey) && ["k","t"].includes(e.key.toLowerCase())) {
     e.preventDefault();
     if (!e.repeat) (e.key.toLowerCase() === "k" ? routes.open : toolPicker.toggle)();
@@ -411,10 +468,46 @@ document.onkeydown = e => {
     e.preventDefault(); undo();
   }
 };
+function updateSendState() {
+  const hasText = !!promptBox.value.trim();
+  $("#send").disabled = sending || (!attachTitle && !hasText);
+  if (attachTitle) {
+    const verb = hasText ? "Send to " : "Attach to ";
+    $("#send").title = verb + attachTitle + " (Enter)";
+    $("#send").setAttribute("aria-label", $("#send").title);
+  }
+}
+function selectionPayload() {
+  const strokes = edits.filter(edit => edit.line && visibleStroke(edit.line)).map(edit => edit.line);
+  const arrows = edits.filter(edit => edit.arrow && visibleStroke(edit.arrow)).map(edit => edit.arrow);
+  const redactions = edits.filter(edit => edit.mask).map(edit => clippedMask(edit.mask)).filter(Boolean);
+  return {rect:bounds(),strokes,arrows,redactions,scale:sx()};
+}
+async function copyCrop() {
+  if (!ready || !rect || gesture || sending) return;
+  const button = $("#copy"), label = $("#copy span"), icon = $("#copy svg");
+  try {
+    await invoke("copy_crop", {selection:selectionPayload()});
+    clearTimeout(copyTimer);
+    button.classList.add("copied");
+    icon.innerHTML = '<path d="m4 12 5 5L20 6"/>';
+    label.textContent = "Copied";
+    copyTimer = setTimeout(() => {
+      button.classList.remove("copied");
+      icon.innerHTML = '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>';
+      label.textContent = "";
+    }, 1300);
+  } catch {
+    const alert = $("[role=alert]");
+    alert.hidden = false;
+    alert.textContent = "Couldn’t copy this selection.";
+    layout();
+  }
+}
 promptBox.oninput = () => {
   inkEditedLast = false;
   $("[role=alert]").hidden = true;
-  $("#send").disabled = !promptBox.value.trim() || sending;
+  updateSendState();
   promptBox.style.height = "auto";
   promptBox.style.height = px(promptBox.scrollHeight);
   resetPromptScrollbar();
@@ -423,16 +516,15 @@ promptBox.oninput = () => {
 form.onsubmit = e => { e.preventDefault(); submit(); };
 async function submit() {
   const message = promptBox.value.trim();
-  if (!ready || sending || !message || !rect || gesture) return;
+  if (!ready || sending || (!attachTitle && !message) || !rect || gesture) return;
   $("[role=alert]").hidden = true;
   sending = $("#send").disabled = true;
   try {
-    const strokes = edits.filter(edit => edit.line && visibleStroke(edit.line)).map(edit => edit.line);
-    const redactions = edits.filter(edit => edit.mask).map(edit => clippedMask(edit.mask)).filter(Boolean);
-    const target = {...routes.selection(),model:modelPicker.selection()};
-    await invoke("submit", {selection:{rect:bounds(),strokes,redactions,scale:sx()},message,target});
+    const target = attachTitle ? null : {...routes.selection(),model:modelPicker.selection()};
+    await invoke("submit", {selection:selectionPayload(),message,target});
   } catch (error) {
-    sending = $("#send").disabled = false;
+    sending = false;
+    updateSendState();
     const alert = $("[role=alert]");
     alert.hidden = false;
     alert.textContent = /available model/i.test(String(error)) ? String(error) : /refresh projects/i.test(String(error))
@@ -480,9 +572,21 @@ async function drawScreen(canvas) {
   draw(await invoke("pixels"));
 }
 async function initialize() {
-  let tools,tool,refresh,previous;
-  ({width,height,tools,tool,refresh,previous} = await invoke("metadata"));
-  toolPicker.load(tools,tool);
+  let tools,tool,refresh,previous,draft,attach_title;
+  ({width,height,tools,tool,refresh,previous,draft,attach_title} = await invoke("metadata"));
+  initialDraft = draft || null;
+  attachTitle = attach_title || null;
+  if (attachTitle) {
+    form.classList.add("attach");
+    promptBox.placeholder = "Add a note, or press Enter to attach…";
+    promptBox.setAttribute("aria-label", "Attach to " + attachTitle);
+    $("#route").hidden = false;
+    $("#route").textContent = "Attach to " + attachTitle;
+    updateSendState();
+  } else {
+    modelPicker.setMode("capture");
+    toolPicker.load(tools,tool);
+  }
   const canvas = $("#screen");
   canvas.width = width;
   canvas.height = height;
@@ -503,8 +607,10 @@ async function initialize() {
   ready = true;
   const screenBounds = canvas.getBoundingClientRect();
   await invoke("reveal", {loaded:true,viewport:[screenBounds.x,screenBounds.y,screenBounds.width,screenBounds.height,devicePixelRatio]});
-  modelPicker.start();
-  if (refresh) routes.refresh(tools.find(t => t.id === "t3"));
+  if (!attachTitle) {
+    modelPicker.start();
+    if (refresh) routes.refresh(tools.find(t => t.id === "t3"));
+  }
 }
 initialize().catch(async () => {
   await styled;

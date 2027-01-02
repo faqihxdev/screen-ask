@@ -1,11 +1,45 @@
 "use strict";
 const native = window.__TAURI__.window.getCurrentWindow();
-const list = $("#messages"), form = $("form"), box = $("textarea"), send = $("#send"), latest = $("#latest");
+const card = $("article"), list = $("#messages"), form = $("form"), box = $("textarea"), send = $("#send"), latest = $("#latest");
+const picker = $("#picker"), pinButton = $("#pin"), attachButton = $("#attachCapture");
+const pendingWrap = $("#pendingAttachment"), pendingThumb = $("#pendingThumb");
 const resetScrollbar = overlayScrollbar(list);
-overlayScrollbar(box);
+const resetBoxScrollbar = overlayScrollbar(box);
 const rows = new Map();
 const COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span>Copy</span>';
-let ready = false, loaded = false, drawing = false, stale = false, pinned = true, saving, picks = 0, unsent = 0, picking = Promise.resolve(), runs = null;
+
+let composing = new URLSearchParams(location.search).get("mode") === "ask";
+window.ASK_MODE = composing;
+let ready = false, loaded = false, drawing = false, stale = false, pinned = true, saving;
+let picks = 0, unsent = 0, picking = Promise.resolve(), runs = null;
+let sendingAsk = false, hasPendingImage = false, pendingDrawn = false, resizing = 0;
+
+function openPicker() {
+  return [toolPicker, modelPicker].find(p => p.visible());
+}
+function layout() {
+  if (composing) fitAskHeight();
+}
+window.onPickerToggle = () => {
+  if (composing) requestAnimationFrame(fitAskHeight);
+};
+
+function fitAskHeight() {
+  if (!composing) return;
+  cancelAnimationFrame(resizing);
+  resizing = requestAnimationFrame(() => {
+    if (!composing) return;
+    // Measure natural height of the composer + any open inline picker without clipping.
+    let needed = 28; // top+bottom padding inside form
+    for (const child of form.children) {
+      if (child.hidden || getComputedStyle(child).display === "none") continue;
+      const style = getComputedStyle(child);
+      needed += child.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+    }
+    const target = Math.max(118, Math.min(540, Math.ceil(needed) + 26));
+    invoke("ask_resize", { height: target }).catch(() => {});
+  });
+}
 
 const add = (parent,tag,name) => {
   const node = document.createElement(tag);
@@ -16,12 +50,13 @@ const add = (parent,tag,name) => {
 
 // The app only says that there is something new. Asking for it here lets a slow page skip ahead.
 window.refreshChat = async () => {
+  if (composing) return;
   stale = true;
   if (drawing) return;
   drawing = true;
   try {
     await styled;
-    while (stale) {
+    while (stale && !composing) {
       stale = false;
       const known = Object.fromEntries([...rows].map(([id,row]) => [id,row.rev]));
       const before = picks, chat = await invoke("chat_content",{known});
@@ -52,9 +87,34 @@ async function dispatch(command,args) {
   return invoke(command,args);
 }
 
+async function drawPendingImage(present) {
+  hasPendingImage = present;
+  pendingWrap.hidden = !present;
+  if (!present) {
+    pendingDrawn = false;
+    pendingThumb.width = 0;
+    return;
+  }
+  if (pendingDrawn) return;
+  try {
+    const bitmap = await createImageBitmap(new Blob([await invoke("chat_pending_image")]));
+    const scale = Math.min(1, 160 / bitmap.height);
+    pendingThumb.width = Math.max(1, Math.round(bitmap.width * scale));
+    pendingThumb.height = Math.max(1, Math.round(bitmap.height * scale));
+    pendingThumb.getContext("2d").drawImage(bitmap, 0, 0, pendingThumb.width, pendingThumb.height);
+    bitmap.close();
+    pendingDrawn = true;
+  } catch {
+    pendingWrap.hidden = true;
+    hasPendingImage = false;
+  }
+}
+
 function draw(chat) {
   $("#title").textContent = $("#title").title = chat.title;
   $("#place").textContent = chat.place;
+  pinButton.setAttribute("aria-pressed", Boolean(chat.pinned));
+  pinButton.title = pinButton.ariaLabel = chat.pinned ? "Unpin chat" : "Pin chat on top";
   $("#open").hidden = !chat.open;
   $("#open").ariaLabel = $("#open").title = "Open in " + chat.open;
   $("#cut").hidden = !chat.cut;
@@ -82,8 +142,10 @@ function draw(chat) {
   if ($("#status").textContent !== status) $("#status").textContent = status;
   form.hidden = !chat.converses;
   ready = chat.ready;
-  box.placeholder = ready ? "Reply" : "Reply after this answer";
+  attachButton.disabled = !ready;
+  box.placeholder = ready ? (chat.has_image ? "Add a note, or press Enter to send" : "Reply") : "Reply after this answer";
   if (!loaded) box.value = chat.draft;
+  drawPendingImage(Boolean(chat.has_image));
   update();
 }
 
@@ -168,24 +230,68 @@ list.addEventListener("scroll",() => {
   follow();
 });
 latest.onclick = () => { toBottom(); follow(); };
-new ResizeObserver(() => { if (pinned) toBottom(); }).observe(list);
+new ResizeObserver(() => { if (pinned && !composing) toBottom(); }).observe(list);
 
 function update() {
   box.style.height = "auto";
   box.style.height = box.scrollHeight + "px";
-  send.disabled = !ready || !box.value.trim();
-  if (pinned) toBottom();
+  resetBoxScrollbar();
+  if (composing) {
+    send.disabled = sendingAsk || !box.value.trim();
+    fitAskHeight();
+  } else {
+    send.disabled = !ready || (!box.value.trim() && !hasPendingImage);
+    if (pinned) toBottom();
+  }
 }
 const keep = () => {
   clearTimeout(saving);
+  if (composing) return Promise.resolve();
   return invoke("chat_draft",{text:box.value}).catch(() => {});
 };
 box.oninput = () => {
+  if (composing) $("form [role=alert]").hidden = true;
   update();
-  clearTimeout(saving);
-  saving = setTimeout(keep,300);
+  if (!composing) {
+    clearTimeout(saving);
+    saving = setTimeout(keep,300);
+  }
 };
+async function submitAsk() {
+  const message = box.value.trim();
+  if (!composing || sendingAsk || !message) return;
+  $("form [role=alert]").hidden = true;
+  sendingAsk = send.disabled = true;
+  try {
+    const target = {...routes.selection(), model: modelPicker.selection()};
+    const result = await invoke("ask_submit", {message, target});
+    if (result?.morphed) {
+      if (!picker.hidden) routes.close();
+      openPicker()?.close();
+      composing = false;
+      window.ASK_MODE = false;
+      sendingAsk = false;
+      card.classList.remove("composing");
+      box.value = "";
+      loaded = false;
+      await window.refreshChat();
+      loaded = true;
+      update();
+      (form.hidden ? list : box).focus();
+    }
+  } catch (error) {
+    sendingAsk = false;
+    update();
+    const alert = $("form [role=alert]");
+    alert.hidden = false;
+    alert.textContent = /available model/i.test(String(error)) ? String(error) : /refresh projects/i.test(String(error))
+      ? "Choose another destination or refresh projects from the menu."
+      : "Couldn’t send your question. Try again.";
+    fitAskHeight();
+  }
+}
 async function submit() {
+  if (composing) return submitAsk();
   if (send.disabled) return;
   const message = box.value;
   box.value = "";
@@ -207,20 +313,61 @@ box.onkeydown = e => {
 };
 form.onsubmit = e => { e.preventDefault(); submit(); };
 form.onmousedown = e => {
-  if (e.target.closest("button,textarea,.scroll-thumb,#modelPicker")) return;
+  if (e.target.closest("button,textarea,input,.scroll-thumb,#modelPicker,#picker,#toolPicker,[role=option]")) return;
+  if (composing && e.button === 0) {
+    native.startDragging();
+    return;
+  }
   e.preventDefault();
   box.focus();
 };
 
 const close = async () => {
+  if (composing) {
+    invoke("ask_close");
+    return;
+  }
   await keep();
   invoke("chat_close");
 };
 $(".close").onclick = close;
 $("#open").onclick = () => invoke("chat_open");
+pinButton.onclick = () => {
+  const next = pinButton.getAttribute("aria-pressed") !== "true";
+  invoke("chat_pin", { pinned: next }).catch(() => {});
+};
+attachButton.onclick = () => {
+  if (!attachButton.disabled) invoke("chat_capture").catch(() => {});
+};
+$("#clearAttachment").onclick = () => invoke("chat_clear_image").catch(() => {});
+$("#toScreen").onclick = () => invoke("ask_to_capture", { draft: box.value }).catch(() => {});
+
 document.onkeydown = e => {
-  if (modelPicker.visible() && !e.isComposing && e.keyCode !== 229) return modelPicker.handle(e);
-  if (e.key === "Escape" && !e.repeat && !e.isComposing && e.keyCode !== 229) close();
+  if (e.isComposing || e.keyCode === 229) return;
+  if (composing) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") {
+      e.preventDefault();
+      openPicker()?.close();
+      if (!e.repeat && !sendingAsk) routes.resumeLast();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && ["k","t"].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      if (!e.repeat) (e.key.toLowerCase() === "k" ? routes.open : toolPicker.toggle)();
+      return;
+    }
+    if (!picker.hidden) return routes.key(e);
+    if (openPicker()) return openPicker().handle(e);
+    if (e.key === "Escape" && !e.repeat) close();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c" && !form.hidden && ready) {
+    e.preventDefault();
+    if (!e.repeat) invoke("chat_capture").catch(() => {});
+    return;
+  }
+  if (modelPicker.visible()) return modelPicker.handle(e);
+  if (e.key === "Escape" && !e.repeat) close();
 };
 $("header").onmousedown = e => {
   if (e.button === 0 && !e.target.closest("button")) native.startDragging();
@@ -234,11 +381,25 @@ for (const [name,x,y] of [["North",0,-1],["South",0,1],["West",-1,0],["East",1,0
   if (x) edge.style.width = y ? "21px" : "11px";
   if (y) edge.style.height = x ? "21px" : "11px";
   edge.style.cursor = (y < 0 ? "n" : y ? "s" : "") + (x < 0 ? "w" : x ? "e" : "") + "-resize";
-  edge.onmousedown = e => { if (e.button === 0) native.startResizeDragging(name); };
+  edge.onmousedown = e => { if (e.button === 0 && !composing) native.startResizeDragging(name); };
   document.body.append(edge);
 }
 
 (async () => {
+  if (composing) {
+    card.classList.add("composing");
+    form.hidden = false;
+    modelPicker.setMode("ask");
+    const { tools, tool, refresh } = await invoke("ask_metadata");
+    toolPicker.load(tools, tool);
+    await styled;
+    update();
+    box.focus();
+    await invoke("ask_ready");
+    modelPicker.start();
+    if (refresh) routes.refresh(tools.find(t => t.id === "t3"));
+    return;
+  }
   await window.refreshChat();
   loaded = true;
   (form.hidden ? list : box).focus();

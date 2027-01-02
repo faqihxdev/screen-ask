@@ -79,6 +79,7 @@ impl Card {
         };
         let state = app.state::<State>();
         state.sessions.lock().unwrap().put(session, None);
+        *state.destinations.lock().unwrap() = Destinations::sample_t3();
         let settings = serde_json::from_value(serde_json::json!({
             "default": T3,
             "folders": ["code/site", "code/api"],
@@ -107,7 +108,7 @@ impl Card {
         let t3 = self.t3.then(|| Choice {
             id: T3.into(),
             name: "T3 Code".into(),
-            directory: state.destinations.lock().unwrap().clone(),
+            directory: state.destinations.lock().unwrap().with_current(),
             models: None,
             defaults: t3_defaults(),
         });
@@ -142,6 +143,32 @@ impl Card {
     pub fn session_model(&self, app: &AppHandle, tool: &str, session: &str) -> Option<ModelChoice> {
         let tool = self.tools.iter().find(|t| t.id == tool)?;
         session_model(app, tool, session)
+    }
+
+    /// Resolves any capture or Quick Ask target into a runnable T3 or command session.
+    pub fn resolve(
+        &self,
+        app: &AppHandle,
+        target: Target,
+        message: &str,
+    ) -> Result<Session, String> {
+        if target.tool != T3 {
+            return Ok(Session::Tool(Box::new(self.command(app, target, message)?)));
+        }
+        if !self.t3 {
+            return Err("Choose another tool.".into());
+        }
+        let state = app.state::<State>();
+        let places = state.destinations.lock().unwrap();
+        let to = places.resolve(target.project, target.thread)?;
+        let model = match &to {
+            Destination::New(None) => t3_default(places.scratch()),
+            Destination::New(Some(project)) => t3_default(Some(&project.id)),
+            Destination::Reply(_) => None,
+        };
+        let mut task = delivery::Task::new(to, message);
+        task.model = model;
+        Ok(Session::T3(Box::new(task)))
     }
 
     /// Checks what the page picked against what it was offered.

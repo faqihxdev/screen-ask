@@ -57,10 +57,11 @@ fn main() -> Result<()> {
     let png = frame.encode(Selection {
         rect: [0, 0, 500, 200],
         strokes: vec![],
+        arrows: vec![],
         redactions: vec![],
         scale: 1.,
     })?;
-    let launch=client.launch(&Submission{destination:Destination::New(None),model:None,message:"Read the four digits in the generated test image. Reply with just those digits. Do not use tools or change anything.".into(),png:png.into(),request_id:Uuid::new_v4()})?;
+    let launch=client.launch(&Submission{destination:Destination::New(None),model:None,message:"Read the four digits in the generated test image. Reply with just those digits. Do not use tools or change anything.".into(),png:Some(png.into()),request_id:Uuid::new_v4()})?;
     println!(
         "Thread {} run {} link {:?}",
         launch.thread_id, launch.run_id, launch.link

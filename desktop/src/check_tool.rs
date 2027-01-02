@@ -33,6 +33,7 @@ fn ask(id: &str) -> Result<Reply> {
     .encode(Selection {
         rect: [0, 0, SIDE, SIDE],
         strokes: Vec::new(),
+        arrows: Vec::new(),
         redactions: Vec::new(),
         scale: 1.,
     })?;

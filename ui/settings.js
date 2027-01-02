@@ -66,8 +66,10 @@ async function render(view) {
   $("#tools").hidden = $("#folders").hidden = !readable;
   $("#tools").replaceChildren(...view.tools.map(tool => toolRow(tool,choice,view.connect)));
   $("#paths").replaceChildren(...view.folders.map(folderRow));
-  $("#shortcut").replaceChildren(...(view.shortcut ? view.shortcut.split(" + ").map(key => make("kbd",{textContent:key})) :
+  const renderShortcut = (el, value) => el.replaceChildren(...(value ? value.split(" + ").map(key => make("kbd",{textContent:key})) :
     [make("small",{textContent:"Shortcut used by another app"})]));
+  renderShortcut($("#shortcut"), view.shortcut);
+  renderShortcut($("#askShortcut"), view.ask_shortcut);
   $("#login").checked = view.login;
   for (const area of ["login","file"]) {
     const line = $("#" + area + "Problem");

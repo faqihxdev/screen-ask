@@ -21,17 +21,27 @@ const modelPicker = (() => {
   const resetScroll = overlayScrollbar(list);
   const visible = () => !panel.hidden;
 
-  // What new sessions of each tool start with, and how each model ran last.
+  // What new sessions of each tool start with (per mode), and how each model ran last.
   const storageKey = "screenask.models.v1";
-  let prefs = {tools:{},options:{}};
+  let prefs = {tools:{},modes:{},options:{}};
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (saved?.tools && saved.options) prefs = saved;
+    if (saved?.tools && saved.options) prefs = {tools:saved.tools,modes:saved.modes || {},options:saved.options};
   } catch {}
 
   // `choice` is null when the tool's default goes. A session keeps its model until another is `picked`.
-  let tool, place, session = false, choice = null, picked = false, onpick;
+  let mode = "capture", tool, place, session = false, choice = null, picked = false, onpick;
   let timer, started = false, revision = 0, uses = 0;
+
+  function savedChoice(toolId) {
+    const scoped = prefs.modes?.[mode];
+    if (scoped && Object.prototype.hasOwnProperty.call(scoped, toolId)) return scoped[toolId];
+    return prefs.tools[toolId] || null;
+  }
+
+  function setMode(nextMode) {
+    mode = nextMode || "capture";
+  }
 
   const key = m => JSON.stringify([m.instance,m.id]);
   const keyOf = c => JSON.stringify([c.instanceId,c.model]);
@@ -75,10 +85,15 @@ const modelPicker = (() => {
     picked = true;
     if (session) onpick?.(choice);
     else {
+      prefs.modes ||= {};
+      prefs.modes[mode] ||= {};
+      prefs.modes[mode][tool.id] = choice;
       if (choice) {
-        prefs.tools[tool.id] = choice;
+        if (mode === "capture") prefs.tools[tool.id] = choice;
         prefs.options[keyOf(choice)] = choice.options;
-      } else delete prefs.tools[tool.id];
+      } else if (mode === "capture") {
+        delete prefs.tools[tool.id];
+      }
       try { localStorage.setItem(storageKey,JSON.stringify(prefs)); } catch {}
     }
     draw();
@@ -181,7 +196,7 @@ const modelPicker = (() => {
     const models = await invoke("models",{search:""});
     const has = c => models.some(m => key(m) === keyOf(c));
     const defaults = target.defaults || {}, gone = target.gone = new Set();
-    for (const wanted of [choice,prefs.tools[target.id],...Object.values(defaults)]) if (wanted && !has(wanted)) {
+    for (const wanted of [choice,savedChoice(target.id),...Object.values(defaults)]) if (wanted && !has(wanted)) {
       try {
         const extra = await invoke("models",{search:wanted.model});
         models.push(...extra.filter(m => key(m) === keyOf(wanted)));
@@ -210,7 +225,7 @@ const modelPicker = (() => {
     if (tool.models) tool.initial = Promise.resolve(true);
     session = !!thread;
     picked = false;
-    choice = thread ? null : prefs.tools[tool.id] || null;
+    choice = thread ? null : savedChoice(tool.id);
     if (choice && tool.gone?.has(keyOf(choice))) choice = null;
     if (choice && tool.models) {
       const entry = entryOf(choice);
@@ -261,6 +276,7 @@ const modelPicker = (() => {
     chip.setAttribute("aria-expanded","true");
     search.value = "";
     render([...tool.catalog.values()],tool.catalog.size ? "" : "Loading models…");
+    window.onPickerToggle?.();
     search.focus();
     if (!tool.initial || !await tool.initial) start();
     populate();
@@ -270,6 +286,7 @@ const modelPicker = (() => {
     ++revision;
     panel.hidden = true;
     chip.setAttribute("aria-expanded","false");
+    window.onPickerToggle?.();
     $("textarea").focus();
   }
 
@@ -314,5 +331,5 @@ const modelPicker = (() => {
     if (visible() && !panel.contains(e.target) && !chip.contains(e.target) && !$("main")?.contains(e.target)) close();
   });
   // What to send with a question. Null leaves it to the tool or the session.
-  return {start,use,follow,redraw,close,visible,handle,selection:() => session && !picked ? null : choice};
+  return {start,use,follow,setMode,redraw,close,visible,handle,selection:() => session && !picked ? null : choice};
 })();
