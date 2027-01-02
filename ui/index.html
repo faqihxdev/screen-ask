@@ -6,12 +6,14 @@
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="capture.css">
 <link rel="stylesheet" href="model.css">
+<link rel="stylesheet" href="voice.css">
 <script defer src="common.js"></script>
 <script defer src="scrollbar.js"></script>
 <script defer src="destinations.js"></script>
 <script defer src="logos.js"></script>
 <script defer src="model.js"></script>
 <script defer src="tools.js"></script>
+<script defer src="voice.js"></script>
 <script defer src="capture.js"></script>
 <body>
 <main tabindex="-1" aria-label="Select part of your screen">
@@ -47,6 +49,7 @@
   <div class="scroll-area">
     <textarea rows="1" aria-label="Ask T3 Code" title="Enter to send · Shift + Enter for newline" placeholder="Ask T3 about this selection…" spellcheck="true"></textarea>
   </div>
+  <div id="voiceError" class="voice-error" role="status" hidden></div>
   <footer>
     <button id="tool" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="toolPicker" aria-keyshortcuts="Control+t Meta+t" hidden>
       <span></span><svg class="chevron"><path d="m7 10 5 5 5-5"/></svg>
@@ -58,8 +61,13 @@
     </button>
     <button id="resume" type="button" aria-keyshortcuts="Control+r Meta+r" hidden><svg><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg><span></span></button>
     <span class="spring"></span>
+    <div id="voiceMeter" class="voice-meter" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <button id="mic" type="button" aria-pressed="false" aria-label="Voice input" title="Voice input"><svg><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></button>
     <button id="model" type="button"></button>
-    <button id="send" type="submit" disabled aria-label="Send to T3 Code (Enter)" title="Send (Enter)"><svg><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+    <span class="send-wrap">
+      <svg class="send-ring" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="11"/></svg>
+      <button id="send" type="submit" disabled aria-label="Send to T3 Code (Enter)" title="Send (Enter)"><svg><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+    </span>
   </footer>
   <div id="route" role="status" hidden></div>
   <section id="picker" class="panel" role="dialog" aria-label="Choose destination" hidden>

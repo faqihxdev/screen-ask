@@ -37,9 +37,35 @@ pub struct Settings {
     /// Keyed by tool id. A built-in id ("t3", "claude", "codex", "antigravity") overrides
     /// only the fields it sets; any other id defines a custom tool.
     pub tools: BTreeMap<String, ToolEntry>,
+    /// Built-in voice preferences.
+    #[serde(default, skip_serializing_if = "VoiceSettings::is_default")]
+    pub voice: VoiceSettings,
     /// Keys this version does not know, written back unchanged.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceSettings {
+    pub auto_listen: bool,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Default for VoiceSettings {
+    fn default() -> Self {
+        Self {
+            auto_listen: true,
+            extra: Map::new(),
+        }
+    }
+}
+
+impl VoiceSettings {
+    pub fn is_default(&self) -> bool {
+        self.auto_listen && self.extra.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -371,5 +397,44 @@ mod tests {
         let error = format!("{:#}", Settings::read(&path).unwrap_err());
         assert!(error.contains("line 2"), "{error}");
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn voice_settings_round_trip_and_preserve_unknown_fields() {
+        // Missing `voice` defaults auto_listen to true and omits the section on serialization.
+        let default_settings = settings(r#"{"default":"t3"}"#);
+        assert!(default_settings.voice.auto_listen);
+        assert!(default_settings.voice.is_default());
+        let serialized = serde_json::to_value(&default_settings).unwrap();
+        assert!(serialized.get("voice").is_none());
+
+        // Explicit auto_listen: false plus unknown top-level and nested keys survive round-trip.
+        let raw = json!({
+            "default": "claude",
+            "futureTop": "keep-me",
+            "tools": {},
+            "voice": {
+                "auto_listen": false,
+                "futureVoice": {"nested": [1, true]}
+            }
+        });
+        let parsed: Settings = serde_json::from_value(raw.clone()).unwrap();
+        assert!(!parsed.voice.auto_listen);
+        assert!(!parsed.voice.is_default());
+        let out = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(out, raw);
+
+        // Even with auto_listen: true, unknown fields inside `voice` are still preserved.
+        let raw_extra = json!({
+            "tools": {},
+            "voice": {
+                "auto_listen": true,
+                "device": "mic-1"
+            }
+        });
+        let parsed_extra: Settings = serde_json::from_value(raw_extra.clone()).unwrap();
+        assert!(parsed_extra.voice.auto_listen);
+        assert!(!parsed_extra.voice.is_default());
+        assert_eq!(serde_json::to_value(&parsed_extra).unwrap(), raw_extra);
     }
 }

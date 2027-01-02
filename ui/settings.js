@@ -54,7 +54,19 @@ function folderRow(path) {
   return make("div",{className:"row"},make("span",{className:"name",title:path},name || path," ",make("small",{textContent:parent})),remove);
 }
 
-let shown;
+let shown, editingKey = false, savingKey = false, hasVoiceKey = false;
+
+function fitWindow() {
+  return invoke("fit_settings", { height: card.offsetHeight + content.scrollHeight - content.clientHeight + 24 });
+}
+
+function syncKeyEditor() {
+  $("#voiceKeyForm").hidden = !editingKey;
+  $("#voiceKeyEdit").textContent = editingKey ? "Cancel" : hasVoiceKey ? "Replace" : "Paste";
+  $("#voiceKeyClear").hidden = !hasVoiceKey || editingKey;
+  $("#voiceGetKeyNote").hidden = hasVoiceKey || editingKey;
+}
+
 async function render(view) {
   const next = JSON.stringify(view);
   // An unchanged page stays as it is, so a click that also focuses the window still lands.
@@ -66,6 +78,13 @@ async function render(view) {
   $("#tools").hidden = $("#folders").hidden = !readable;
   $("#tools").replaceChildren(...view.tools.map(tool => toolRow(tool,choice,view.connect)));
   $("#paths").replaceChildren(...view.folders.map(folderRow));
+  $("#autoListen").checked = Boolean(view.auto_listen);
+  hasVoiceKey = Boolean(view.voice_key);
+  $("#voiceKeyState").textContent = hasVoiceKey ? "Saved · Gemini Live" : "Off · Using " + view.voice_os;
+  $("#voiceNote").textContent = hasVoiceKey
+    ? "Real-time smart dictation with Gemini Live."
+    : "No key needed · uses " + view.voice_os + ".";
+  syncKeyEditor();
   const renderShortcut = (el, value) => el.replaceChildren(...(value ? value.split(" + ").map(key => make("kbd",{textContent:key})) :
     [make("small",{textContent:"Shortcut used by another app"})]));
   renderShortcut($("#shortcut"), view.shortcut);
@@ -78,7 +97,7 @@ async function render(view) {
   }
   $("#file").textContent = readable ? "Edit settings file" : "Fix settings file";
   if (focused) (document.getElementById(focused) ?? (focused.startsWith("remove-") ? $("#add") : null))?.focus();
-  await invoke("fit_settings",{height:card.offsetHeight + content.scrollHeight - content.clientHeight + 24});
+  await fitWindow();
 }
 
 // Commands run one at a time and only the last reply is drawn, so a switch never flips back.
@@ -96,10 +115,77 @@ function change(change) {
 
 window.refreshSettings = () => run("settings");
 $("#add").onclick = () => run("add_folders");
+$("#autoListen").onchange = () => change({auto_listen:$("#autoListen").checked});
+$("#voiceKeyEdit").onclick = () => {
+  editingKey = !editingKey;
+  $("#voiceProblem").hidden = true;
+  $("#voiceProblem").textContent = "";
+  if (editingKey) $("#voiceKeyInput").value = "";
+  syncKeyEditor();
+  if (editingKey) $("#voiceKeyInput").focus();
+  fitWindow().catch(() => {});
+};
+$("#voiceKeyForm").onsubmit = async e => {
+  e.preventDefault();
+  if (savingKey) return;
+  const key = $("#voiceKeyInput").value.trim();
+  if (!key) {
+    $("#voiceProblem").textContent = "Paste your Gemini API key.";
+    $("#voiceProblem").hidden = false;
+    fitWindow().catch(() => {});
+    return;
+  }
+  savingKey = true;
+  $("#voiceKeySave").disabled = true;
+  $("#voiceKeySave").textContent = "Checking…";
+  $("#voiceProblem").hidden = true;
+  try {
+    await invoke("voice_set_key", { key });
+    editingKey = false;
+    $("#voiceKeyInput").value = "";
+    syncKeyEditor();
+    shown = null;
+    window.refreshSettings();
+  } catch (err) {
+    $("#voiceProblem").textContent = String(err);
+    $("#voiceProblem").hidden = false;
+    fitWindow().catch(() => {});
+  } finally {
+    savingKey = false;
+    $("#voiceKeySave").disabled = false;
+    $("#voiceKeySave").textContent = "Save";
+  }
+};
+$("#voiceKeyClear").onclick = async () => {
+  $("#voiceProblem").hidden = true;
+  try {
+    await invoke("voice_clear_key");
+    shown = null;
+    window.refreshSettings();
+  } catch (err) {
+    $("#voiceProblem").textContent = String(err);
+    $("#voiceProblem").hidden = false;
+    fitWindow().catch(() => {});
+  }
+};
+$("#voiceGetKey").onclick = $("#voiceGetKeyNote").onclick = () => run("settings_action", { action: "gemini_key" });
+$("#speechPrivacy").onclick = () => run("settings_action", { action: "speech_privacy" });
 $("#login").onchange = () => change({login:$("#login").checked});
 $("#file").onclick = () => run("settings_action",{action:"file"});
 $(".close").onclick = () => native.close();
-document.onkeydown = e => { if (e.key === "Escape" && !e.repeat) native.close(); };
+document.onkeydown = e => {
+  if (e.key !== "Escape" || e.repeat) return;
+  if (editingKey) {
+    e.preventDefault();
+    editingKey = false;
+    $("#voiceProblem").hidden = true;
+    syncKeyEditor();
+    fitWindow().catch(() => {});
+    $("#voiceKeyEdit").focus();
+    return;
+  }
+  native.close();
+};
 $("header").onmousedown = e => {
   if (e.button === 0 && !e.target.closest("button")) native.startDragging();
 };

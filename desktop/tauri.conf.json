@@ -6,7 +6,7 @@
   "bundle":{"active":true,"targets":["nsis","app","dmg"],"createUpdaterArtifacts":true,
     "icon":["icons/icon.ico","icons/icon.png","icons/ScreenAsk.icns"],
     "windows":{"nsis":{"installerIcon":"icons/icon.ico","installerHooks":"installer.nsh"}},
-    "macOS":{"signingIdentity":"-"}},
+    "macOS":{"signingIdentity":"-","entitlements":"Entitlements.plist"}},
   "plugins":{"updater":{
     "endpoints":["https://github.com/faqihxdev/screen-ask/releases/latest/download/latest.json"],
     "pubkey":"dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVFMDRCNDBGNjlDQ0M4M0IKUldRN3lNeHBEN1FFN2pxWlJRQ2V2YlZOMDMvc1BoajRCRU8vckN0cFlxVENEVEtkT2dUSFc5Q3EK",

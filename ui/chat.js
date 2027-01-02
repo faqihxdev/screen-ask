@@ -14,6 +14,26 @@ let ready = false, loaded = false, drawing = false, stale = false, pinned = true
 let picks = 0, unsent = 0, picking = Promise.resolve(), runs = null;
 let sendingAsk = false, pendingImageRev = null, pendingReq = 0, resizing = 0;
 
+const voice = createVoice({
+  textarea: box,
+  micButton: $("#mic"),
+  meter: $("#voiceMeter"),
+  sendWrap: $(".send-wrap"),
+  errorEl: $("#voiceError"),
+  isAutoSendMode: () => composing,
+  hasOpenPicker: () => !picker.hidden || !!openPicker(),
+  canStart: () => composing ? !sendingAsk : !form.hidden,
+  onTextChange: () => {
+    if (composing) $("form [role=alert]").hidden = true;
+    update();
+    if (!composing) {
+      clearTimeout(saving);
+      saving = setTimeout(keep, 300);
+    }
+  },
+  onAutoSend: () => submit(),
+});
+
 function openPicker() {
   return [toolPicker, modelPicker].find(p => p.visible());
 }
@@ -21,6 +41,7 @@ function layout() {
   if (composing) fitAskHeight();
 }
 window.onPickerToggle = () => {
+  voice.onPickerChange();
   if (composing) requestAnimationFrame(fitAskHeight);
 };
 
@@ -53,6 +74,8 @@ function fitAskHeight() {
     const footerH = $("form > footer").offsetHeight + 8;
     const routeEl = $("#route");
     const routeH = routeEl.hidden ? 0 : routeEl.offsetHeight;
+    const voiceErrEl = $("#voiceError");
+    const voiceErrH = voiceErrEl && !voiceErrEl.hidden ? voiceErrEl.offsetHeight + 6 : 0;
     const alertEl = $("form [role=alert]");
     const alertH = alertEl.hidden ? 0 : alertEl.offsetHeight + 10;
     const pickerH = Math.max(
@@ -60,7 +83,7 @@ function fitAskHeight() {
       naturalPickerHeight($("#toolPicker")),
       naturalPickerHeight($("#modelPicker")),
     );
-    const needed = 25 + textH + footerH + routeH + alertH + (pickerH ? pickerH + 10 : 0);
+    const needed = 25 + textH + footerH + routeH + voiceErrH + alertH + (pickerH ? pickerH + 10 : 0);
     const target = Math.max(118, Math.min(540, Math.ceil(needed) + 26));
     invoke("ask_resize", { height: target }).catch(() => {});
   });
@@ -293,6 +316,7 @@ box.oninput = () => {
   }
 };
 async function submitAsk() {
+  voice.cancel();
   const message = box.value.trim();
   if (!composing || sendingAsk || !message) return;
   $("form [role=alert]").hidden = true;
@@ -331,6 +355,7 @@ async function submitAsk() {
 }
 async function submit() {
   if (composing) return submitAsk();
+  voice.cancel();
   if (send.disabled) return;
   const message = box.value;
   box.value = "";
@@ -362,6 +387,7 @@ form.onmousedown = e => {
 };
 
 const close = async () => {
+  voice.cancel();
   if (composing) {
     invoke("ask_close");
     return;
@@ -376,10 +402,14 @@ pinButton.onclick = () => {
   invoke("chat_pin", { pinned: next }).catch(() => {});
 };
 attachButton.onclick = () => {
+  voice.cancel();
   if (!attachButton.disabled) invoke("chat_capture").catch(() => {});
 };
 $("#clearAttachment").onclick = () => invoke("chat_clear_image").catch(() => {});
-$("#toScreen").onclick = () => invoke("ask_to_capture", { draft: box.value }).catch(() => {});
+$("#toScreen").onclick = () => {
+  voice.cancel();
+  invoke("ask_to_capture", { draft: box.value }).catch(() => {});
+};
 
 document.onkeydown = e => {
   if (e.isComposing || e.keyCode === 229) return;
@@ -401,7 +431,10 @@ document.onkeydown = e => {
     }
     if (!picker.hidden) return routes.key(e);
     if (openPicker()) return openPicker().handle(e);
-    if (e.key === "Escape" && !e.repeat) close();
+    if (e.key === "Escape" && !e.repeat) {
+      if (voice.handleEscape()) { e.preventDefault(); return; }
+      close();
+    }
     return;
   }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "r") {
@@ -410,11 +443,17 @@ document.onkeydown = e => {
   }
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c" && !form.hidden && ready) {
     e.preventDefault();
-    if (!e.repeat) invoke("chat_capture").catch(() => {});
+    if (!e.repeat) {
+      voice.cancel();
+      invoke("chat_capture").catch(() => {});
+    }
     return;
   }
   if (modelPicker.visible()) return modelPicker.handle(e);
-  if (e.key === "Escape" && !e.repeat) close();
+  if (e.key === "Escape" && !e.repeat) {
+    if (voice.handleEscape()) { e.preventDefault(); return; }
+    close();
+  }
 };
 $("header").onmousedown = e => {
   if (e.button === 0 && !e.target.closest("button")) native.startDragging();
@@ -440,21 +479,24 @@ for (const [name,x,y] of [["North",0,-1],["South",0,1],["West",-1,0],["East",1,0
     const refit = () => { if (composing) fitAskHeight(); };
     const ro = new ResizeObserver(refit);
     const mo = new MutationObserver(refit);
-    for (const el of [picker, $("#toolPicker"), $("#modelPicker"), $("#projects"), $("#models"), $("#settings")]) {
+    for (const el of [picker, $("#toolPicker"), $("#modelPicker"), $("#projects"), $("#models"), $("#settings"), $("#voiceMeter"), $("#voiceError")]) {
       if (!el) continue;
       ro.observe(el);
       mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
     }
-    const { tools, tool, refresh } = await invoke("ask_metadata");
+    const { tools, tool, refresh, auto_listen } = await invoke("ask_metadata");
     toolPicker.load(tools, tool);
     await styled;
     update();
     box.focus();
+    await voice.ready;
+    if (auto_listen) voice.start();
     await invoke("ask_ready");
     modelPicker.start();
     if (refresh) routes.refresh(tools.find(t => t.id === "t3"));
     return;
   }
+  await voice.ready;
   await window.refreshChat();
   loaded = true;
   (form.hidden ? list : box).focus();

@@ -39,6 +39,7 @@ pub struct AskMetadata {
     tools: Vec<Choice>,
     tool: String,
     refresh: bool,
+    auto_listen: bool,
 }
 
 #[derive(Serialize)]
@@ -672,6 +673,7 @@ fn open_ask(app: &AppHandle, monitor: Monitor, card: Card) -> Result<()> {
             }
         }
         WindowEvent::Destroyed => {
+            crate::voice::cancel_for(&handle_app, &win_label);
             let unsent = handle_app
                 .state::<State>()
                 .asks
@@ -742,10 +744,16 @@ pub fn ask_metadata(app: AppHandle, window: WebviewWindow) -> Result<AskMetadata
     let pending = asks.get(window.label()).ok_or("Quick Ask closed.")?;
     let stale = state.destinations.lock().unwrap().stale();
     let refresh = !crate::smoke_test() && pending.card.t3 && stale;
+    let auto_listen = if crate::smoke_test() {
+        true
+    } else {
+        Settings::load().map_or(true, |s| s.voice.auto_listen)
+    };
     Ok(AskMetadata {
         tools: pending.card.choices(&app),
         tool: pending.card.first(&app),
         refresh,
+        auto_listen,
     })
 }
 
@@ -777,6 +785,7 @@ pub async fn ask_close(app: AppHandle, window: WebviewWindow) -> Result<(), Stri
     if !is_asking(&app, window.label()) {
         return Err("Quick Ask closed.".into());
     }
+    crate::voice::cancel_for(&app, window.label());
     window.close().map_err(|e| e.to_string())
 }
 
@@ -793,6 +802,7 @@ pub async fn ask_to_capture(
             .ok_or("Quick Ask closed.")?
             .borrowed
     };
+    crate::voice::cancel_for(&app, window.label());
     let _ = window.hide();
     capture::start_from_ask(&app, window.label().to_owned(), Some(draft), borrowed);
     Ok(())
@@ -805,6 +815,7 @@ pub async fn ask_submit(
     message: String,
     target: Target,
 ) -> Result<MorphResult, String> {
+    crate::voice::cancel_for(&app, window.label());
     if message.trim().is_empty() {
         return Err("Type a question to send.".into());
     }
@@ -1239,6 +1250,7 @@ fn open(app: &AppHandle, chat: &Arc<Chat>, monitor: Option<&Monitor>) -> Result<
     window.on_window_event(move |event| match event {
         WindowEvent::CloseRequested { .. } => keep_place(&app, &chat, &handle),
         WindowEvent::Destroyed => {
+            crate::voice::cancel_for(&app, &chat.label);
             let label = chat.label.clone();
             worker(&app, move |app| tidy(&app, Some(&label)));
             focus::back(&app);
@@ -1302,6 +1314,7 @@ pub fn chat_pin(app: AppHandle, window: WebviewWindow, pinned: bool) -> Result<(
 
 #[tauri::command]
 pub fn chat_capture(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    crate::voice::cancel_for(&app, window.label());
     let chat = get(&app, &window)?;
     let title = {
         let talk = chat.talk.lock().unwrap();
@@ -1373,6 +1386,7 @@ pub async fn chat_send(
     window: WebviewWindow,
     message: String,
 ) -> Result<(), String> {
+    crate::voice::cancel_for(&app, window.label());
     let chat = get(&app, &window)?;
     let idle = {
         let mut talk = chat.talk.lock().unwrap();
@@ -1470,6 +1484,7 @@ pub fn open_thread(app: &AppHandle, thread: &str, link: Option<String>) {
 
 #[tauri::command]
 pub async fn chat_close(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    crate::voice::cancel_for(&app, window.label());
     get(&app, &window)?;
     window.close().map_err(|e| e.to_string())
 }
@@ -1554,6 +1569,9 @@ pub async fn checked(app: AppHandle, window: WebviewWindow, error: Option<String
     if window.label() == "capture" {
         notice::show(&app, Notice::plain("First", "It has to resize."));
         return notice::show(&app, Notice::plain("Second", "It waits for the first."));
+    }
+    if window.label() == "settings" {
+        return app.exit(0);
     }
     #[cfg(feature = "perf")]
     if crate::perf::enabled() {

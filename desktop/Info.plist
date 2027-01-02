@@ -9,4 +9,6 @@
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSScreenCaptureUsageDescription</key><string>Freeze the display under your pointer so you can select an area to send to T3 Code.</string>
+<key>NSMicrophoneUsageDescription</key><string>Dictate questions and follow-ups with your voice.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Transcribe spoken questions when no Gemini API key is configured.</string>
 </dict></plist>

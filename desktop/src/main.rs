@@ -21,6 +21,7 @@ mod sessions;
 mod settings;
 mod tools;
 mod update;
+mod voice;
 
 use std::{
     collections::HashMap,
@@ -46,6 +47,7 @@ struct State {
     asks: Mutex<HashMap<String, chat::PendingAsk>>,
     chats: Mutex<Vec<std::sync::Arc<chat::Chat>>>,
     notices: Mutex<notice::Queue>,
+    voice: voice::VoiceHub,
 }
 
 fn main() {
@@ -100,6 +102,11 @@ fn main() {
             settings::add_folders,
             settings::settings_action,
             settings::fit_settings,
+            voice::voice_start,
+            voice::voice_stop,
+            voice::voice_cancel,
+            voice::voice_set_key,
+            voice::voice_clear_key,
             #[cfg(feature = "perf")]
             perf::measured
         ]);

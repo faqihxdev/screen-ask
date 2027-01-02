@@ -1,0 +1,42 @@
+/* Monochrome glass voice controls: 12-bar level meter, mic toggle, and auto-send ring. */
+.voice-meter {
+  flex:none; display:inline-flex; align-items:center; gap:2px;
+  height:20px; padding:0 3px; pointer-events:none;
+}
+.voice-meter i {
+  display:block; width:2px; height:16px; border-radius:1px;
+  background:white; transform:scaleY(.16); transform-origin:center;
+  transition:transform 45ms linear; will-change:transform;
+}
+#mic {
+  flex:none; min-width:32px; min-height:32px; padding:0; border-radius:16px;
+  color:var(--soft);
+}
+#mic:hover { color:white }
+#mic[aria-pressed=true] { background:white; color:black }
+#mic svg { width:16px; height:16px }
+
+.send-wrap { position:relative; display:inline-flex; flex:none }
+.send-ring {
+  position:absolute; inset:-3px; width:calc(100% + 6px); height:calc(100% + 6px);
+  pointer-events:none; transform:rotate(-90deg); overflow:visible;
+}
+.send-ring circle {
+  fill:none; stroke:white; stroke-width:1.25; stroke-linecap:round;
+  stroke-dasharray:69.12; stroke-dashoffset:69.12;
+}
+.send-wrap.countdown .send-ring circle {
+  animation:voice-countdown 1.2s linear forwards;
+}
+@keyframes voice-countdown {
+  from { stroke-dashoffset:69.12 }
+  to { stroke-dashoffset:0 }
+}
+
+.voice-error {
+  font-size:12px; color:#ffd9a8; padding:4px 6px 2px; overflow-wrap:anywhere;
+}
+@media(forced-colors:active) {
+  .voice-meter i { background:CanvasText; forced-color-adjust:none }
+  .send-ring circle { stroke:Highlight }
+}
