@@ -89,8 +89,9 @@ pub fn measure_delivery(png: &[u8]) -> f64 {
     });
     let request = Submission {
         destination: Destination::New(None),
+        model: None,
         message: "Dinner?".into(),
-        png: png.to_vec().into(),
+        png: Some(png.to_vec().into()),
         request_id: uuid::Uuid::new_v4(),
     };
     let start = Instant::now();

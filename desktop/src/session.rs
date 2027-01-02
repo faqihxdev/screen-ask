@@ -8,10 +8,12 @@ use tauri::{AppHandle, Manager};
 pub enum Session {
     T3(Box<delivery::Task>),
     Tool(Box<tools::Command>),
-    /// Stands in for a tool in `--check-ui`. The second question fails once.
+    /// Stands in for a tool in `--check-ui`. The second question fails once (unless `quick`).
     Test {
         failed: bool,
         model: Option<ModelChoice>,
+        quick: bool,
+        turns: u32,
     },
 }
 
@@ -139,7 +141,12 @@ impl Session {
         match self {
             Self::T3(task) => task.turn(app, ask, reconnect, sink),
             Self::Tool(command) => command.turn(app, ask.ok_or(Failure::Unchecked)?, sink),
-            Self::Test { failed, model } => test(app, ask, failed, model, sink),
+            Self::Test {
+                failed,
+                model,
+                quick,
+                turns,
+            } => test(app, ask, failed, model, *quick, turns, sink),
         }
     }
 
@@ -274,19 +281,27 @@ fn test(
     ask: Option<&Ask>,
     failed: &mut bool,
     model: &mut Option<ModelChoice>,
+    quick: bool,
+    turns: &mut u32,
     sink: Sink,
 ) -> Result<Done, Failure> {
     let text = ask.map_or("", |ask| &ask.text);
-    let first = ask.is_some_and(|ask| ask.image.is_some());
-    if !first && !std::mem::replace(failed, true) {
+    let first = *turns == 0;
+    if !quick && !first && !std::mem::replace(failed, true) {
         return Err(Failure::NotSent);
     }
+    *turns += 1;
     *model = ask.and_then(|ask| ask.model.clone()).or(model.take());
     sink(Event::Delivered(Session::Test {
         failed: *failed,
         model: model.clone(),
+        quick,
+        turns: *turns,
     }));
-    if first {
+    if quick {
+        sink(Event::Activity("Thinking".into()));
+        sink(Event::Delta(format!("Quick answer: {text}")));
+    } else if first {
         let message = |agent, text: &str, images| Message {
             agent,
             text: text.into(),

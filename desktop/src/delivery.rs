@@ -183,7 +183,7 @@ impl Task {
         format!("T3 Code · {}", project.map_or("Scratch", |p| &p.title))
     }
 
-    fn submission(&self, ask: &Ask) -> Option<Submission> {
+    fn submission(&self, ask: &Ask) -> Submission {
         let destination = match &self.launch {
             Some(launch) => Destination::Reply(Thread {
                 id: launch.thread_id.clone(),
@@ -196,13 +196,13 @@ impl Task {
             }),
             None => self.to.clone(),
         };
-        Some(Submission {
+        Submission {
             destination,
             model: ask.model.clone(),
             message: ask.text.clone(),
-            png: ask.png()?.clone(),
+            png: ask.png().cloned(),
             request_id: ask.id,
-        })
+        }
     }
 
     pub fn turn(
@@ -228,19 +228,21 @@ impl Task {
         let mut image = None;
         if let Some(ask) = ask {
             let known = self.thread().map(str::to_owned);
+            let first = self.launch.is_none();
             if let (Some(thread), Some(model)) = (&known, &ask.model) {
                 client.set_model(thread, model).map_err(failure)?;
             }
             let request = self.submission(ask);
-            let launch = match (&request, self.thread()) {
-                (Some(request), _) => client.launch(request),
-                (None, Some(thread)) => client.send(thread, self.link(), &ask.text),
-                (None, None) => return Err(Failure::NotSent),
+            let launch = match (request.png.is_some(), self.thread()) {
+                (false, Some(thread)) => client.send(thread, self.link(), &ask.text),
+                _ => client.launch(&request),
             }
             .map_err(failure)?;
-            if let Some(request) = request {
+            if first || request.png.is_some() {
                 destinations::remember(app, &request, &launch);
-                image = remember(app, &launch, &request.png);
+            }
+            if let Some(png) = &request.png {
+                image = remember(app, &launch, png);
             }
             self.model = ask.model.clone();
             if self.model.is_none() {

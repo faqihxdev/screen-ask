@@ -10,6 +10,7 @@ use tauri_plugin_autostart::ManagerExt;
 
 pub struct Controls {
     pub registered: bool,
+    pub registered_ask: bool,
     pub review: MenuItem<Wry>,
     pub connect: MenuItem<Wry>,
     pub last_chat: MenuItem<Wry>,
@@ -62,7 +63,13 @@ pub const SHORTCUT: &str = if cfg!(windows) {
     "Control + Option + Space"
 };
 
-pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
+pub const ASK_SHORTCUT: &str = if cfg!(windows) {
+    "Win + Shift + E"
+} else {
+    "Control + Option + A"
+};
+
+pub fn install(app: &AppHandle, registered: bool, registered_ask: bool) -> Result<()> {
     let label = if !registered {
         "Capture"
     } else if cfg!(windows) {
@@ -70,7 +77,15 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
     } else {
         "Capture    ⌃⌥Space"
     };
+    let ask_label = if !registered_ask {
+        "Quick Ask"
+    } else if cfg!(windows) {
+        "Quick Ask\tWin+Shift+E"
+    } else {
+        "Quick Ask    ⌃⌥A"
+    };
     let capture = MenuItem::with_id(app, "capture", label, true, None::<&str>)?;
+    let ask = MenuItem::with_id(app, "ask", ask_label, true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open latest thread", false, None::<&str>)?;
     let last_chat = MenuItem::with_id(app, "last-chat", "Last chat", false, None::<&str>)?;
     let review = MenuItem::with_id(app, "review", "Show notification", false, None::<&str>)?;
@@ -91,12 +106,13 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &capture, &open, &last_chat, &review, &sep, &settings, &update, &connect, &login, &end,
-            &quit,
+            &capture, &ask, &open, &last_chat, &review, &sep, &settings, &update, &connect, &login,
+            &end, &quit,
         ],
     )?;
     app.manage(Controls {
         registered,
+        registered_ask,
         review,
         connect,
         open,
@@ -122,6 +138,7 @@ pub fn install(app: &AppHandle, registered: bool) -> Result<()> {
                 std::thread::sleep(std::time::Duration::from_millis(180));
                 capture::start(&app);
             }),
+            "ask" => chat::start_ask(app),
             "last-chat" => worker(app, |app| chat::restore(&app, None)),
             "settings" => settings::open(app),
             "connect" => notice::connect(app),

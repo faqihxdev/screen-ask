@@ -3,6 +3,7 @@
 mod capture;
 mod chat;
 mod check_tool;
+mod clipboard;
 mod delivery;
 mod destinations;
 mod focus;
@@ -21,22 +22,28 @@ mod settings;
 mod tools;
 mod update;
 
-use std::sync::{
-    Mutex,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    collections::HashMap,
+    str::FromStr,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use tauri::{AppHandle, Manager, RunEvent};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[derive(Default)]
 struct State {
     active: AtomicBool,
+    asking: AtomicBool,
     refreshing: AtomicBool,
     reconnect: AtomicBool,
     frame: Mutex<Option<capture::Frozen>>,
     last_area: Mutex<Option<capture::Area>>,
     destinations: Mutex<destinations::Destinations>,
     sessions: Mutex<sessions::Sessions>,
+    asks: Mutex<HashMap<String, chat::PendingAsk>>,
     chats: Mutex<Vec<std::sync::Arc<chat::Chat>>>,
     notices: Mutex<notice::Queue>,
 }
@@ -59,11 +66,22 @@ fn main() {
             capture::share_pixels,
             capture::reveal,
             capture::cancel,
+            capture::copy_crop,
             capture::submit,
             capture::models,
             capture::thread_model,
+            chat::ask_metadata,
+            chat::ask_ready,
+            chat::ask_resize,
+            chat::ask_submit,
+            chat::ask_to_capture,
+            chat::ask_close,
             chat::chat_content,
             chat::chat_image,
+            chat::chat_pending_image,
+            chat::chat_clear_image,
+            chat::chat_capture,
+            chat::chat_pin,
             chat::chat_ready,
             chat::chat_send,
             chat::chat_retry,
@@ -128,6 +146,17 @@ fn main() {
             .expect("UI test");
         return;
     }
+    let capture_key = if cfg!(windows) {
+        "Super+Shift+D"
+    } else {
+        "Ctrl+Alt+Space"
+    };
+    let ask_key = if cfg!(windows) {
+        "Super+Shift+E"
+    } else {
+        "Ctrl+Alt+A"
+    };
+    let ask_shortcut = Shortcut::from_str(ask_key).expect("Quick Ask shortcut");
     let app = builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             capture::start(app)
@@ -137,14 +166,18 @@ fn main() {
         .manage(update::Ready::default())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _, event| {
+                .with_handler(move |app, shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        capture::start(app);
+                        if *shortcut == ask_shortcut {
+                            chat::start_ask(app);
+                        } else {
+                            capture::start(app);
+                        }
                     }
                 })
                 .build(),
         )
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let handle = app.handle();
@@ -156,13 +189,9 @@ fn main() {
                 .restore(handle);
             sessions::restore(handle);
             record::prune(handle);
-            let shortcut = if cfg!(windows) {
-                "Super+Shift+D"
-            } else {
-                "Ctrl+Alt+Space"
-            };
-            let registered = handle.global_shortcut().register(shortcut).is_ok();
-            menu::install(handle, registered)?;
+            let registered = handle.global_shortcut().register(capture_key).is_ok();
+            let registered_ask = handle.global_shortcut().register(ask_key).is_ok();
+            menu::install(handle, registered, registered_ask)?;
             if !registered {
                 notice::show(
                     handle,

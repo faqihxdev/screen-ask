@@ -3,7 +3,7 @@ mod follow;
 mod models;
 mod pairing;
 mod settle;
-pub use directory::{Directory, Thread};
+pub use directory::{Directory, Thread, match_active_thread};
 pub use follow::{Message, Progress, Step, asked};
 pub use models::{EVERYWHERE, Model, ModelChoice, defaults};
 mod rpc;
@@ -65,7 +65,7 @@ pub struct Submission {
     /// What a new thread starts with instead of T3's default. A reply keeps its thread's.
     pub model: Option<ModelChoice>,
     pub message: String,
-    pub png: Arc<Vec<u8>>,
+    pub png: Option<Arc<Vec<u8>>>,
     pub request_id: Uuid,
 }
 
@@ -119,9 +119,11 @@ impl Submission {
         }
     }
 
-    fn arguments(&self, attachment: &str) -> Value {
-        let mut args = json!({"message":self.message,
-            "attachments":[{"id":attachment,"name":"selection.png","type":"image","mimeType":"image/png","sizeBytes":self.png.len()}]});
+    fn arguments(&self, attachment: Option<&str>) -> Value {
+        let mut args = json!({"message":self.message});
+        if let (Some(id), Some(png)) = (attachment, &self.png) {
+            args["attachments"] = json!([{"id":id,"name":"selection.png","type":"image","mimeType":"image/png","sizeBytes":png.len()}]);
+        }
         match &self.destination {
             Destination::Reply(thread) => args["threadId"] = thread.id.clone().into(),
             Destination::New(_) => {
@@ -143,12 +145,21 @@ impl Submission {
 
 impl Client {
     pub fn launch(&mut self, request: &Submission) -> Result<Launch> {
-        let reply=self.tool("t3_attachment_prepare_upload",json!({"upload":{"name":"selection.png","type":"image","mimeType":"image/png","sizeBytes":request.png.len()}}))?;
+        let Some(png) = &request.png else {
+            return match &request.destination {
+                Destination::New(_) => {
+                    let result = self.tool("t3_thread_launch", request.arguments(None))?;
+                    launch_result(&result, None)
+                }
+                Destination::Reply(t) => self.send(&t.id, t.link.as_deref(), &request.message),
+            };
+        };
+        let reply=self.tool("t3_attachment_prepare_upload",json!({"upload":{"name":"selection.png","type":"image","mimeType":"image/png","sizeBytes":png.len()}}))?;
         let id = field(&reply, "attachmentId")?;
         let sent = self
-            .upload(field(&reply, "relativeUrl")?, &request.png)
+            .upload(field(&reply, "relativeUrl")?, png)
             .and_then(|_| {
-                let args = request.arguments(id);
+                let args = request.arguments(Some(id));
                 match &request.destination {
                     Destination::New(_) => {
                         let result = self.tool("t3_thread_launch", args)?;
@@ -211,17 +222,17 @@ mod tests {
             destination: Destination::New(None),
             model: None,
             message: format!("{}\nsecond", "🌎".repeat(75)),
-            png: vec![1, 2].into(),
+            png: Some(vec![1, 2].into()),
             request_id: Uuid::new_v4(),
         };
-        let first = req.arguments("a");
+        let first = req.arguments(Some("a"));
         assert_eq!(first["scratch"], true);
         assert_eq!(first["title"].as_str().unwrap().chars().count(), 72);
         req.destination = Destination::New(Some(Project {
             id: "p".into(),
             title: "Example".into(),
         }));
-        let second = req.arguments("b");
+        let second = req.arguments(Some("b"));
         assert_eq!(second["projectId"], "p");
         for field in [
             "scratch",
@@ -232,6 +243,10 @@ mod tests {
             assert!(second.get(field).is_none())
         }
         assert_eq!(first["clientRequestId"], second["clientRequestId"]);
+        req.png = None;
+        let text_only = req.arguments(None);
+        assert!(text_only.get("attachments").is_none());
+        assert_eq!(text_only["projectId"], "p");
     }
     #[test]
     fn reply_attaches_to_exact_thread_and_retains_its_link() {
@@ -257,11 +272,11 @@ mod tests {
             destination: Destination::Reply(thread),
             model: None,
             message: "Follow up".into(),
-            png: vec![1, 2].into(),
+            png: Some(vec![1, 2].into()),
             request_id: Uuid::new_v4(),
         };
         assert_eq!(
-            req.arguments("a"),
+            req.arguments(Some("a")),
             json!({"threadId":"t","message":"Follow up","attachments":[{"id":"a","name":"selection.png","type":"image","mimeType":"image/png","sizeBytes":2}]})
         );
     }

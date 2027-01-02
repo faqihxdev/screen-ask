@@ -6,7 +6,8 @@ const toolPicker = (() => {
   function use(tool) {
     routes.use(tool);
     modelPicker.use(tool);
-    $("textarea").placeholder = "Ask " + (tool.models ? tool.name : "T3") + " about this selection…";
+    $("textarea").placeholder = "Ask " + (tool.models ? tool.name : "T3") +
+      (window.ASK_MODE ? " anything…" : " about this selection…");
     $("textarea").setAttribute("aria-label","Ask " + tool.name);
     $("#send").setAttribute("aria-label","Send to " + tool.name + " (Enter)");
     $("#tool span").textContent = tool.name;
@@ -36,6 +37,7 @@ const toolPicker = (() => {
   function close() {
     panel.hidden = true;
     button.setAttribute("aria-expanded","false");
+    window.onPickerToggle?.();
     $("textarea").focus();
   }
 
@@ -46,6 +48,7 @@ const toolPicker = (() => {
     openPicker()?.close();
     panel.hidden = false;
     button.setAttribute("aria-expanded","true");
+    window.onPickerToggle?.();
     panel.querySelector("[aria-checked=true]").focus();
   }
 
@@ -63,7 +66,7 @@ const toolPicker = (() => {
 
   button.onclick = toggle;
   document.addEventListener("pointerdown",e => {
-    if (visible() && !panel.contains(e.target) && !button.contains(e.target) && !$("main").contains(e.target)) close();
+    if (visible() && !panel.contains(e.target) && !button.contains(e.target) && !$("main")?.contains(e.target)) close();
   });
   return {load,toggle,close,visible,handle};
 })();

@@ -5,8 +5,11 @@ use crate::{
     notice::{self, Notice},
     record,
     session::{Ask, Done, Event, Failure, Image, Message, Session},
-    tools, worker,
+    sessions, settings,
+    tools::{self, Card, Choice, Target},
+    worker,
 };
+use agent_tools::Settings;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -18,11 +21,30 @@ use std::{
         atomic::{AtomicBool, Ordering::SeqCst},
     },
 };
-use t3_client::ModelChoice;
+use t3_client::{Client, ModelChoice};
 use tauri::{
-    AppHandle, Manager, Monitor, PhysicalPosition, UserAttentionType, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
+    AppHandle, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, UserAttentionType,
+    WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+
+/// A Quick Ask window before the user submits its first prompt.
+pub struct PendingAsk {
+    pub card: Card,
+    pub monitor: Monitor,
+    pub borrowed: bool,
+}
+
+#[derive(Serialize)]
+pub struct AskMetadata {
+    tools: Vec<Choice>,
+    tool: String,
+    refresh: bool,
+}
+
+#[derive(Serialize)]
+pub struct MorphResult {
+    morphed: bool,
+}
 
 /// A session, what was said in it, and the window that shows it.
 pub struct Chat {
@@ -33,6 +55,8 @@ pub struct Chat {
     told: AtomicBool,
     /// Comes to the front once the capture is over.
     held: AtomicBool,
+    /// Stays above other windows while pinned.
+    pinned: AtomicBool,
     placed: Mutex<Option<Place>>,
 }
 
@@ -52,6 +76,10 @@ struct Talk {
     turns: Vec<Turn>,
     busy: bool,
     draft: String,
+    /// A screenshot captured directly into this chat's reply box.
+    pending_image: Option<Vec<u8>>,
+    /// Increments on each pending_image change so the page always redraws replacements.
+    image_rev: u32,
     /// Picked in the window for the next question.
     picked: Option<ModelChoice>,
 }
@@ -99,6 +127,8 @@ pub struct Content {
     draft: String,
     /// What the next question runs with. None when only the tool knows.
     model: Option<ModelChoice>,
+    pinned: bool,
+    image_rev: Option<u32>,
     items: Vec<Item>,
 }
 
@@ -395,8 +425,12 @@ impl Talk {
 
 impl Chat {
     fn new(session: Session) -> Arc<Self> {
+        Self::with_label(format!("chat-{}", uuid::Uuid::new_v4()), session)
+    }
+
+    fn with_label(label: String, session: Session) -> Arc<Self> {
         Arc::new(Self {
-            label: format!("chat-{}", uuid::Uuid::new_v4()),
+            label,
             talk: Mutex::new(Talk {
                 session,
                 history: Vec::new(),
@@ -405,11 +439,14 @@ impl Chat {
                 turns: Vec::new(),
                 busy: false,
                 draft: String::new(),
+                pending_image: None,
+                image_rev: 0,
                 picked: None,
             }),
             lifecycle: Mutex::default(),
             told: AtomicBool::default(),
             held: AtomicBool::default(),
+            pinned: AtomicBool::default(),
             placed: Mutex::default(),
         })
     }
@@ -467,6 +504,424 @@ fn get(app: &AppHandle, window: &WebviewWindow) -> Result<Arc<Chat>, String> {
     let chats = state.chats.lock().unwrap();
     let chat = chats.iter().find(|chat| chat.label == window.label());
     chat.cloned().ok_or("Chat closed".into())
+}
+
+pub fn is_asking(app: &AppHandle, label: &str) -> bool {
+    app.state::<State>()
+        .asks
+        .lock()
+        .unwrap()
+        .contains_key(label)
+}
+
+pub fn asking_session_model(
+    app: &AppHandle,
+    label: &str,
+    tool: &str,
+    thread: &str,
+) -> Result<Option<ModelChoice>, String> {
+    let state = app.state::<State>();
+    let asks = state.asks.lock().unwrap();
+    let ask = asks.get(label).ok_or("Quick Ask closed.")?;
+    Ok(ask.card.session_model(app, tool, thread))
+}
+
+/// Opens a compact frosted-glass Quick Ask bar without capturing the screen.
+pub fn start_ask(app: &AppHandle) {
+    if is_active(app) {
+        return;
+    }
+    let state = app.state::<State>();
+    let existing = state.asks.lock().unwrap().keys().next().cloned();
+    if let Some(label) = existing {
+        if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        return;
+    }
+    if state.asking.swap(true, SeqCst) {
+        return;
+    }
+    worker(app, |app| {
+        let settings = Settings::load().ok();
+        let t3 = settings.as_ref().is_some_and(Settings::t3_enabled);
+        let card = settings.map(|s| Card::new(s, Client::paired()));
+        let Some(card) = card.filter(|card| !card.is_empty()) else {
+            app.state::<State>().asking.store(false, SeqCst);
+            if !t3 {
+                settings::open(&app);
+            } else if app.get_webview_window("notice").is_none() {
+                delivery::pairing(&app);
+            }
+            return;
+        };
+        record::prune(&app);
+        tools::refresh_models(&app);
+        let Ok(monitor) = capture::active_monitor(&app) else {
+            app.state::<State>().asking.store(false, SeqCst);
+            return;
+        };
+        if open_ask(&app, monitor, card).is_err() {
+            app.state::<State>().asking.store(false, SeqCst);
+            notice::show(
+                &app,
+                notice::Notice::plain("Couldn’t open Quick Ask", "Try again from the menu."),
+            );
+        }
+    });
+}
+
+/// Restores a Quick Ask window that pivoted to Capture when that capture was cancelled or failed.
+pub fn restore_ask(app: &AppHandle, label: &str) {
+    if is_asking(app, label)
+        && let Some(window) = app.get_webview_window(label)
+    {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Closes a Quick Ask window after its pivoted capture succeeded and took over.
+pub fn discard_ask(app: &AppHandle, label: &str) {
+    if let Some(pending) = app.state::<State>().asks.lock().unwrap().get_mut(label) {
+        pending.borrowed = false;
+    }
+    if let Some(window) = app.get_webview_window(label) {
+        let _ = window.destroy();
+    }
+}
+
+/// Brings an existing chat window to the front and focuses it after an attach capture cancels.
+pub fn focus_chat(app: &AppHandle, label: &str) {
+    let chat = app
+        .state::<State>()
+        .chats
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|c| c.label == label)
+        .cloned();
+    if let Some(chat) = chat {
+        let _ = front(app, &chat);
+    }
+}
+
+fn open_ask(app: &AppHandle, monitor: Monitor, card: Card) -> Result<()> {
+    let label = format!("chat-{}", uuid::Uuid::new_v4());
+    let work = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let work_w = f64::from(work.size.width) / scale;
+    let width = 584_f64.min(work_w - 12.).max(MIN.0);
+    let height = 148.;
+    let x = work.position.x + ((f64::from(work.size.width) - width * scale) / 2.).round() as i32;
+    let y = work.position.y + (f64::from(work.size.height) * 0.2).round() as i32;
+    let borrowed = !focus::active();
+    app.state::<State>().asks.lock().unwrap().insert(
+        label.clone(),
+        PendingAsk {
+            card,
+            monitor: monitor.clone(),
+            borrowed,
+        },
+    );
+    let build = crate::checkable(WebviewWindowBuilder::new(
+        app,
+        &label,
+        WebviewUrl::App("chat.html?mode=ask".into()),
+    ))
+    .title("Quick Ask · ScreenAsk")
+    .inner_size(width, height)
+    .transparent(true)
+    .shadow(false)
+    .decorations(false)
+    .resizable(false)
+    .maximizable(false)
+    .always_on_top(true)
+    .accept_first_mouse(true)
+    .visible(false)
+    .on_navigation(|url| {
+        matches!(
+            (url.scheme(), url.host_str()),
+            ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+        ) && url.path() == "/chat.html"
+    })
+    .disable_drag_drop_handler()
+    .build();
+    let window = match build {
+        Ok(window) => window,
+        Err(err) => {
+            app.state::<State>().asks.lock().unwrap().remove(&label);
+            return Err(err.into());
+        }
+    };
+    app.state::<State>().asking.store(false, SeqCst);
+    crate::linger::keep(&window);
+    glass::apply(&window);
+    let position = PhysicalPosition::new(x, y);
+    #[cfg(windows)]
+    window.set_position(position)?;
+    #[cfg(target_os = "macos")]
+    window.set_position(position.to_logical::<f64>(scale))?;
+    let (handle_app, handle_win, win_label) = (app.clone(), window.clone(), label.clone());
+    window.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { .. } => {
+            if let Ok(chat) = get(&handle_app, &handle_win) {
+                keep_place(&handle_app, &chat, &handle_win);
+            }
+        }
+        WindowEvent::Destroyed => {
+            let unsent = handle_app
+                .state::<State>()
+                .asks
+                .lock()
+                .unwrap()
+                .remove(&win_label);
+            if let Some(pending) = unsent {
+                handle_app.state::<State>().asking.store(false, SeqCst);
+                if pending.borrowed {
+                    focus::back(&handle_app);
+                }
+            } else {
+                let closed = win_label.clone();
+                worker(&handle_app, move |app| tidy(&app, Some(&closed)));
+                focus::back(&handle_app);
+            }
+        }
+        _ => (),
+    });
+    Ok(())
+}
+
+/// Resizes a window cleanly while anchoring its top edge within the monitor's work area.
+fn resize_anchored(
+    window: &WebviewWindow,
+    width_logical: Option<f64>,
+    height_logical: f64,
+) -> Result<()> {
+    let monitor = window.current_monitor()?.context("Display unavailable")?;
+    let work = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let cur_pos = window.outer_position()?;
+    let cur_size = window.inner_size()?;
+    let margin = (6. * scale).round() as i32;
+    let max_w = work.size.width.saturating_sub(2 * margin as u32);
+    let max_h = work.size.height.saturating_sub(2 * margin as u32);
+    let w = width_logical
+        .map(|w| ((w * scale).round() as u32).min(max_w))
+        .unwrap_or(cur_size.width);
+    let h = ((height_logical.max(108.) * scale).round() as u32).min(max_h);
+    let min_x = work.position.x + margin;
+    let max_x = (work.position.x + work.size.width as i32 - w as i32 - margin).max(min_x);
+    let min_y = work.position.y + margin;
+    let max_y = (work.position.y + work.size.height as i32 - h as i32 - margin).max(min_y);
+    let x = cur_pos.x.clamp(min_x, max_x);
+    let y = cur_pos.y.clamp(min_y, max_y);
+    let pos = PhysicalPosition::new(x, y);
+    let size = PhysicalSize::new(w, h);
+    #[cfg(windows)]
+    let (target_pos, target_size) = (pos, size);
+    #[cfg(target_os = "macos")]
+    let (target_pos, target_size) = (pos.to_logical::<f64>(scale), size.to_logical::<f64>(scale));
+    let move_first = cfg!(windows) && (y < cur_pos.y || x < cur_pos.x);
+    if move_first {
+        window.set_position(target_pos)?;
+    }
+    window.set_size(target_size)?;
+    if !move_first {
+        window.set_position(target_pos)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ask_metadata(app: AppHandle, window: WebviewWindow) -> Result<AskMetadata, String> {
+    let state = app.state::<State>();
+    let asks = state.asks.lock().unwrap();
+    let pending = asks.get(window.label()).ok_or("Quick Ask closed.")?;
+    let stale = state.destinations.lock().unwrap().stale();
+    let refresh = !crate::smoke_test() && pending.card.t3 && stale;
+    Ok(AskMetadata {
+        tools: pending.card.choices(&app),
+        tool: pending.card.first(&app),
+        refresh,
+    })
+}
+
+#[tauri::command]
+pub async fn ask_ready(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    if !is_asking(&app, window.label()) {
+        return Err("Quick Ask closed.".into());
+    }
+    if crate::smoke_test() {
+        let script = include_str!("check_chat.js").trim_end();
+        return window
+            .eval(format!("({script})(\"ask\")"))
+            .map_err(|e| e.to_string());
+    }
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ask_resize(app: AppHandle, window: WebviewWindow, height: f64) -> Result<(), String> {
+    if !is_asking(&app, window.label()) {
+        return Err("Quick Ask closed.".into());
+    }
+    resize_anchored(&window, None, height.clamp(108., 560.)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ask_close(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    if !is_asking(&app, window.label()) {
+        return Err("Quick Ask closed.".into());
+    }
+    window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ask_to_capture(
+    app: AppHandle,
+    window: WebviewWindow,
+    draft: String,
+) -> Result<(), String> {
+    let borrowed = {
+        let state = app.state::<State>();
+        let asks = state.asks.lock().unwrap();
+        asks.get(window.label())
+            .ok_or("Quick Ask closed.")?
+            .borrowed
+    };
+    let _ = window.hide();
+    capture::start_from_ask(&app, window.label().to_owned(), Some(draft), borrowed);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ask_submit(
+    app: AppHandle,
+    window: WebviewWindow,
+    message: String,
+    target: Target,
+) -> Result<MorphResult, String> {
+    if message.trim().is_empty() {
+        return Err("Type a question to send.".into());
+    }
+    let state = app.state::<State>();
+    let tool = target.tool.clone();
+    let model = target.model.clone();
+    let (session, default_tool) = {
+        let asks = state.asks.lock().unwrap();
+        let pending = asks.get(window.label()).ok_or("Quick Ask closed.")?;
+        let session = if crate::smoke_test() {
+            Session::Test {
+                failed: false,
+                model: model.clone(),
+                quick: true,
+                turns: 0,
+            }
+        } else {
+            pending.card.resolve(&app, target, &message)?
+        };
+        (session, pending.card.default.clone())
+    };
+    let Some(pending) = state.asks.lock().unwrap().remove(window.label()) else {
+        return Err("Quick Ask closed.".into());
+    };
+    if !crate::smoke_test() {
+        sessions::used(&app, tool, default_tool);
+    }
+    let mut ask = Ask::new(message, None);
+    ask.model = model;
+
+    // Reuse any existing Chat for this session (open or closed/busy) so we never run two
+    // workers concurrently on the same session or drop queued turns, images, or notifications.
+    let key = session.key();
+    let existing = {
+        let mut chats = state.chats.lock().unwrap();
+        key.as_ref().and_then(|k| {
+            chats
+                .iter()
+                .position(|c| c.session().key().as_deref() == Some(k.as_str()))
+                .map(|at| {
+                    let chat = chats.remove(at);
+                    if let (Session::Tool(old), Session::Tool(new)) =
+                        (&mut chat.talk.lock().unwrap().session, &session)
+                    {
+                        old.update(new.tool.clone());
+                    }
+                    chats.push(chat.clone());
+                    chat
+                })
+        })
+    };
+    if let Some(existing) = existing {
+        if let Some(controls) = app.try_state::<Controls>() {
+            let _ = controls.last_chat.set_enabled(true);
+        }
+        let idle = existing.push(ask);
+        existing.tell(&app);
+        let _ = open(&app, &existing, Some(&pending.monitor));
+        notice::forget(&app, &existing);
+        if idle {
+            worker(&app, move |app| work(&app, &existing));
+        }
+        let _ = window.close();
+        return Ok(MorphResult { morphed: false });
+    }
+
+    // No existing Chat for this session: morph this Quick Ask window in-place.
+    let chat = {
+        let mut chats = state.chats.lock().unwrap();
+        let chat = Chat::with_label(window.label().to_owned(), session);
+        chats.push(chat.clone());
+        chat
+    };
+    if let Some(controls) = app.try_state::<Controls>() {
+        let _ = controls.last_chat.set_enabled(true);
+    }
+    let _ = window.set_always_on_top(false);
+    let _ = window.set_resizable(true);
+    let _ = window.set_min_size(Some(LogicalSize::new(MIN.0, MIN.1)));
+    let _ = window.set_title(&format!("{} · ScreenAsk", chat.session().name()));
+    let _ = resize_anchored(&window, Some(544.), 560.);
+    *chat.placed.lock().unwrap() = Place::of(&window);
+    let idle = chat.push(ask);
+    notice::forget(&app, &chat);
+    if idle {
+        let chat = chat.clone();
+        worker(&app, move |app| work(&app, &chat));
+    }
+    Ok(MorphResult { morphed: true })
+}
+
+/// Attaches a capture to an existing chat's composer, or sends it immediately when `message` is set.
+pub fn attach_capture(app: &AppHandle, label: &str, png: Vec<u8>, message: Option<String>) {
+    let chat = {
+        let state = app.state::<State>();
+        let chats = state.chats.lock().unwrap();
+        chats.iter().find(|c| c.label == label).cloned()
+    };
+    let Some(chat) = chat else {
+        focus::back(app);
+        return;
+    };
+    if let Some(text) = message {
+        let idle = chat.push(Ask::new(text, Some(png)));
+        chat.tell(app);
+        let _ = front(app, &chat);
+        notice::forget(app, &chat);
+        if idle {
+            work(app, &chat);
+        }
+    } else {
+        chat.change(app, |talk| {
+            talk.pending_image = Some(png);
+            talk.image_rev = talk.image_rev.wrapping_add(1);
+        });
+        let _ = front(app, &chat);
+    }
 }
 
 pub fn session(app: &AppHandle, window: &WebviewWindow) -> Result<Session, String> {
@@ -757,6 +1212,7 @@ fn open(app: &AppHandle, chat: &Arc<Chat>, monitor: Option<&Monitor>) -> Result<
     .decorations(false)
     .resizable(true)
     .maximizable(false)
+    .always_on_top(chat.pinned.load(SeqCst))
     .focused(false)
     .accept_first_mouse(true)
     .visible(false)
@@ -827,8 +1283,61 @@ pub fn chat_content(
         cut: talk.cut,
         draft: talk.draft.clone(),
         model: talk.model().cloned(),
+        pinned: chat.pinned.load(SeqCst),
+        image_rev: talk.pending_image.as_ref().map(|_| talk.image_rev),
         items: talk.items(&known),
     })
+}
+
+#[tauri::command]
+pub fn chat_pin(app: AppHandle, window: WebviewWindow, pinned: bool) -> Result<(), String> {
+    let chat = get(&app, &window)?;
+    chat.pinned.store(pinned, SeqCst);
+    window
+        .set_always_on_top(pinned)
+        .map_err(|e| e.to_string())?;
+    chat.tell(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn chat_capture(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    let chat = get(&app, &window)?;
+    let title = {
+        let talk = chat.talk.lock().unwrap();
+        if !talk.session.accepts() || talk.blocked() {
+            return Err("Wait for this answer to finish before capturing.".into());
+        }
+        talk.session.name().to_owned()
+    };
+    capture::start_for_chat(&app, window.label().to_owned(), title);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn chat_pending_image(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<tauri::ipc::Response, String> {
+    let chat = get(&app, &window)?;
+    let bytes = chat
+        .talk
+        .lock()
+        .unwrap()
+        .pending_image
+        .clone()
+        .ok_or("No pending image")?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub fn chat_clear_image(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    let chat = get(&app, &window)?;
+    chat.change(&app, |talk| {
+        talk.pending_image = None;
+        talk.image_rev = talk.image_rev.wrapping_add(1);
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -867,12 +1376,23 @@ pub async fn chat_send(
     let chat = get(&app, &window)?;
     let idle = {
         let mut talk = chat.talk.lock().unwrap();
-        if message.trim().is_empty() || !talk.session.accepts() || talk.blocked() {
+        let has_text = !message.trim().is_empty();
+        let has_image = talk.pending_image.is_some();
+        if (!has_text && !has_image) || !talk.session.accepts() || talk.blocked() {
             return Err("Type a reply to send.".into());
         }
         talk.draft.clear();
+        let image = talk.pending_image.take();
+        if image.is_some() {
+            talk.image_rev = talk.image_rev.wrapping_add(1);
+        }
+        let text = if has_text {
+            message
+        } else {
+            "See attached screenshot.".into()
+        };
         drop(talk);
-        chat.push(Ask::new(message, None))
+        chat.push(Ask::new(text, image))
     };
     chat.tell(&app);
     if idle {
@@ -969,6 +1489,8 @@ pub fn check(app: &AppHandle) -> Result<()> {
         Session::Test {
             failed: false,
             model: None,
+            quick: false,
+            turns: 0,
         },
     );
     let png = capture_core::Frame {
@@ -979,12 +1501,20 @@ pub fn check(app: &AppHandle) -> Result<()> {
     .encode(capture_core::Selection {
         rect: [0, 0, 80, 40],
         strokes: Vec::new(),
+        arrows: Vec::new(),
         redactions: Vec::new(),
         scale: 1.,
     })
     .context("Test image")?;
     chat.push(Ask::new("How long until dinner?".into(), Some(png)));
     open(app, &chat, None)
+}
+
+/// Opens a Quick Ask window with sample tools to prove in-place morph in `--check-ui`.
+pub fn check_ask(app: &AppHandle) -> Result<()> {
+    let monitor = app.state::<Monitor>().inner().clone();
+    let card = tools::Card::sample(app);
+    open_ask(app, monitor, card)
 }
 
 fn check_window(app: &AppHandle, window: &WebviewWindow, chat: Arc<Chat>) -> tauri::Result<()> {
@@ -1031,6 +1561,17 @@ pub async fn checked(app: AppHandle, window: WebviewWindow, error: Option<String
         crate::perf::save(&app);
         return app.exit(0);
     }
+    let quick = get(&app, &window)
+        .ok()
+        .is_some_and(|chat| matches!(chat.session(), Session::Test { quick: true, .. }));
+    if !quick {
+        let _ = window.close();
+        if check_ask(&app).is_err() {
+            app.exit(10);
+        }
+        return;
+    }
+    let _ = window.close();
     if crate::settings::create(&app).is_err() {
         app.exit(9);
     }
@@ -1044,6 +1585,8 @@ mod tests {
         let chat = Chat::new(Session::Test {
             failed: false,
             model: None,
+            quick: false,
+            turns: 0,
         });
         chat.push(Ask::new("Dinner?".into(), None));
         Arc::into_inner(chat).unwrap().talk.into_inner().unwrap()
@@ -1059,6 +1602,8 @@ mod tests {
         Session::Test {
             failed: false,
             model: None,
+            quick: false,
+            turns: 0,
         }
     }
 
@@ -1107,6 +1652,8 @@ mod tests {
         let sent = Session::Test {
             failed: true,
             model: Some(model("b")),
+            quick: false,
+            turns: 1,
         };
         talk.apply(Event::Delivered(sent));
         assert_eq!(shown(&talk).as_deref(), Some("b"));
@@ -1122,6 +1669,8 @@ mod tests {
         let with = |id: &str| Session::Test {
             failed: false,
             model: Some(model(id)),
+            quick: false,
+            turns: 0,
         };
         let done = || Done {
             status: "completed".into(),

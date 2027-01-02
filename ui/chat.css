@@ -1,9 +1,13 @@
-article { position:fixed; inset:12px; border-radius:21px; display:flex; flex-direction:column }
-header { flex:none; display:flex; align-items:center; gap:10px; min-height:52px; padding:0 9px 0 17px; border-bottom:1px solid var(--line); cursor:move }
+article { position:fixed; inset:12px; border-radius:21px; display:flex; flex-direction:column; overflow:hidden }
+header { flex:none; display:flex; align-items:center; gap:8px; min-height:52px; padding:0 9px 0 17px; border-bottom:1px solid var(--line); cursor:move }
 header div { flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.3 }
 #title,#place { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 #title { font-weight:600 }
 #place { font-size:12px; color:var(--soft) }
+#pin { flex:none; padding:0; min-width:30px; min-height:30px; border-radius:15px; color:var(--soft) }
+#pin:hover { color:white }
+#pin[aria-pressed=true] { background:white; color:black }
+#pin svg { width:15px; height:15px }
 #open { flex:none; font-size:12px; min-height:30px; border-radius:15px; background:var(--fill) }
 #open:hover { background:var(--hover) }
 #open svg { width:15px; height:15px }
@@ -16,7 +20,7 @@ article > .scroll-area { flex:1 }
 #latest:hover { background:#3d3d3d }
 #latest svg { width:16px; height:16px }
 
-section { flex:none; display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:0 }
+section.asked, section.reply { flex:none; display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:0 }
 section.asked { align-items:flex-end }
 .markdown { width:100%; padding:0; color:#e4e4e4 }
 .said { display:flex; flex-direction:row-reverse; align-items:flex-end; gap:4px; max-width:100% }
@@ -44,15 +48,78 @@ section:hover .copy, section:last-child .copy, .copy:focus-visible { opacity:1 }
 
 form { position:relative; flex:none; margin:0 11px 11px; padding:6px 6px 6px 14px; border:1px solid var(--line); border-radius:21px; background:var(--fill); cursor:text }
 form:focus-within { border-color:#ffffff73 }
-form footer { display:flex; align-items:center; margin:2px 0 0 -9px }
+form footer { display:flex; align-items:center; gap:6px; margin:2px 0 0 -9px }
+.spring { flex:1 }
+#attachCapture { flex:none; min-width:32px; min-height:32px; padding:0; border-radius:16px; color:var(--soft) }
+#attachCapture:hover { color:white }
+#attachCapture svg { width:16px; height:16px }
+#pendingAttachment { display:flex; align-items:center; gap:9px; margin:2px 6px 6px -6px; padding:5px 6px 5px 5px; border:1px solid var(--line); border-radius:13px; background:#ffffff0d; width:fit-content; max-width:100% }
+#pendingThumb { display:block; height:36px; max-width:88px; border-radius:8px; object-fit:cover }
+#pendingAttachment span { font-size:12px; color:var(--soft); white-space:nowrap }
+#clearAttachment { min-width:24px; min-height:24px; padding:0; border-radius:50%; color:var(--soft) }
+#clearAttachment:hover { color:white }
+#clearAttachment svg { width:14px; height:14px }
+
 #modelPicker { --glass:#1d1d1df7; left:-1px; bottom:calc(100% + 8px); max-height:calc(100vh - 100% - 48px) }
-@media(max-height:480px) { #modelPicker { position:fixed; inset:auto 20px 20px; width:auto; max-height:calc(100vh - 40px) } }
+@media(max-height:480px) { article:not(.composing) #modelPicker { position:fixed; inset:auto 20px 20px; width:auto; max-height:calc(100vh - 40px) } }
 textarea { display:block; width:100%; padding:5px 12px 5px 0; max-height:min(180px,35vh); outline:0; resize:none; line-height:20px; user-select:text; -webkit-user-select:text }
 textarea::placeholder { color:var(--soft); opacity:1 }
-#send { flex:none; margin-left:auto; min-width:32px; min-height:32px; padding:0; border-radius:16px }
+#send { flex:none; min-width:32px; min-height:32px; padding:0; border-radius:16px }
 #send:disabled { background:var(--hover); color:#ffffffa6 }
 #send svg { width:16px; height:16px; stroke-width:2.3 }
 [data-resize] { position:fixed }
+
+/* Quick Ask mode: Spotlight-style glass composer that expands inline and morphs into Chat. */
+article.composing { overflow:hidden }
+article.composing header, article.composing > .scroll-area, article.composing .chat-only { display:none }
+article:not(.composing) .ask-only { display:none }
+article.composing form { margin:0; padding:14px 12px 11px; border:none; border-radius:inherit; background:none; display:flex; flex-direction:column; min-height:0; flex:1; cursor:move }
+article.composing form > .scroll-area { flex:0 0 auto }
+article.composing form > footer, article.composing #route, article.composing [role=alert] { flex:none }
+article.composing textarea { padding:0 6px; min-height:32px; max-height:138px; font-size:16px; line-height:23px }
+article.composing form footer { margin:8px 0 0; gap:6px }
+article.composing #tool, article.composing #project, article.composing #resume, article.composing #toScreen {
+  min-width:0; max-width:44%; min-height:32px; padding:0 9px; border:1px solid var(--line); border-radius:18px; font-size:13px; background:var(--fill)
+}
+article.composing #tool { flex:none; max-width:28% }
+article.composing .wide #resume { flex:none; min-width:32px; padding:0 8px }
+article.composing .wide #resume span, article.composing .wide #toScreen span { display:none }
+article.composing #toScreen { flex:none; color:#ddd }
+article.composing #resume { color:#ddd; flex-shrink:2 }
+article.composing #project.reply { max-width:48% }
+article.composing :is(#tool,#project,#resume,#toScreen) span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+article.composing :is(#tool,#project,#resume,#toScreen) svg { width:15px; height:15px }
+article.composing :is(#tool,#project,#resume,#toScreen):is(:hover,[aria-expanded=true]) { background:var(--hover) }
+article.composing .chevron { color:var(--soft) }
+article.composing [aria-expanded=true] .chevron { transform:rotate(180deg) }
+article.composing #route { font-size:12px; color:var(--soft); padding:7px 6px 0; overflow-wrap:anywhere }
+article.composing [role=alert] { border-top:1px solid var(--line); margin:10px -12px 0; padding:10px 18px 2px; font-weight:550; color:#ddd }
+
+article.composing #picker, article.composing #toolPicker, article.composing #modelPicker {
+  position:static; flex:0 1 auto; min-height:0; overflow:hidden; width:auto; max-height:360px; border:none; border-top:1px solid var(--line);
+  border-radius:0; box-shadow:none; background:none; margin:10px -12px -11px; padding:6px 0; cursor:default
+}
+article.composing #modelPicker::before { display:none }
+article.composing #picker { display:flex; flex-direction:column }
+article.composing #picker .scroll-area { flex:1; min-height:0 }
+article.composing #projects { max-height:240px; min-height:0; padding:0 6px }
+article.composing #projects.more { mask-image:linear-gradient(black calc(100% - 14px),transparent); scroll-padding-bottom:14px }
+article.composing #picker > p { padding:6px 16px; color:#ddd; margin:0 }
+article.composing #pickerHint { font-size:12px; color:var(--soft); border-top:1px solid var(--line); margin-top:4px; padding:7px 15px 4px }
+article.composing #toolPicker { padding:5px 6px }
+article.composing #toolPicker button { display:flex; width:100%; justify-content:space-between; gap:5px; text-align:left; padding:6px 10px; min-height:38px; font-size:14px; border-radius:14px }
+article.composing #toolPicker [aria-checked=true] { background:var(--hover); color:white }
+article.composing #toolPicker [aria-checked=false] svg { visibility:hidden }
+article.composing [role=option] { display:flex; align-items:center; border-radius:14px; padding:6px 10px; min-height:38px; cursor:pointer; gap:9px; font-weight:500 }
+article.composing [role=option].active { background:var(--hover); outline:1px solid #ffffff70; outline-offset:-1px }
+article.composing [role=option] .name { flex:1; overflow-wrap:anywhere }
+article.composing [role=option] :is(.name,.meta) { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+article.composing [role=option] .meta { font-size:12px; color:var(--soft); font-weight:400; max-width:42%; overflow-wrap:anywhere; text-align:right }
+article.composing [role=option].active .meta { color:#ffffffd9 }
+article.composing .browse { display:flex; justify-content:center; align-items:center; align-self:stretch; flex:none; width:34px; margin:-4px -8px -4px 0; border-radius:12px }
+article.composing .browse:hover { background:var(--hover) }
+article.composing .browse svg { transform:rotate(-90deg); color:inherit; width:16px }
+
 @media(prefers-reduced-motion:no-preference) {
   .activity i { animation:pulse 1.3s ease-in-out infinite }
   .copy { transition:opacity .12s }

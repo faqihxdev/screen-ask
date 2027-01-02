@@ -12,12 +12,14 @@ pub struct Frame {
 pub struct Selection {
     pub rect: [u32; 4],
     pub strokes: Vec<Vec<[f32; 2]>>,
+    #[serde(default)]
+    pub arrows: Vec<[[f32; 2]; 2]>,
     pub redactions: Vec<[u32; 4]>,
     pub scale: f32,
 }
 
 impl Frame {
-    pub fn encode(self, selection: Selection) -> Result<Vec<u8>> {
+    pub fn render(&self, selection: Selection) -> Result<Frame> {
         let [x, y, w, h] = selection.rect;
         ensure!(
             w > 0
@@ -34,7 +36,7 @@ impl Frame {
         );
         let stride = self.width as usize * 4;
         let mut pixels = if w == self.width && h == self.height {
-            self.rgba
+            self.rgba.clone()
         } else {
             let mut buf = Vec::with_capacity(w as usize * h as usize * 4);
             for row in y..y + h {
@@ -43,12 +45,15 @@ impl Frame {
             }
             buf
         };
-        if !selection.strokes.is_empty() {
+        if !selection.strokes.is_empty() || !selection.arrows.is_empty() {
             let size = tiny_skia::IntSize::from_wh(w, h).context("Invalid size")?;
             let mut map = Pixmap::from_vec(pixels, size).context("Invalid pixels")?;
             ensure!((0.25..=10.).contains(&selection.scale), "Invalid scale.");
             for stroke in selection.strokes {
                 mark(&mut map, &stroke, selection.scale)?;
+            }
+            for [from, to] in selection.arrows {
+                arrow(&mut map, from, to, selection.scale)?;
             }
             pixels = map.take();
         }
@@ -64,12 +69,38 @@ impl Frame {
                     .fill([0, 0, 0, 255]);
             }
         }
+        Ok(Frame {
+            width: w,
+            height: h,
+            rgba: pixels,
+        })
+    }
+
+    pub fn encode_png(&self) -> Result<Vec<u8>> {
         let mut output = Vec::new();
-        let mut encoder = png::Encoder::new(&mut output, w, h);
+        let mut encoder = png::Encoder::new(&mut output, self.width, self.height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_compression(png::Compression::Fast);
-        encoder.write_header()?.write_image_data(&pixels)?;
+        encoder.write_header()?.write_image_data(&self.rgba)?;
         Ok(output)
+    }
+
+    pub fn encode(&self, selection: Selection) -> Result<Vec<u8>> {
+        self.render(selection)?.encode_png()
+    }
+}
+
+fn stroke_layers(map: &mut Pixmap, path: &tiny_skia::Path, scale: f32) {
+    let mut paint = Paint::default();
+    for (color, width) in [(0, 7.), (255, 4.)] {
+        paint.set_color_rgba8(color, color, color, 255);
+        let pen = Stroke {
+            width: width * scale,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        map.stroke_path(path, &paint, &pen, Transform::identity(), None);
     }
 }
 
@@ -86,17 +117,36 @@ fn mark(map: &mut Pixmap, points: &[[f32; 2]], scale: f32) -> Result<()> {
         path.line_to(a, b);
     }
     let path = path.finish().context("Invalid stroke")?;
-    let mut paint = Paint::default();
-    for (color, width) in [(0, 7.), (255, 4.)] {
-        paint.set_color_rgba8(color, color, color, 255);
-        let pen = Stroke {
-            width: width * scale,
-            line_cap: LineCap::Round,
-            line_join: LineJoin::Round,
-            ..Default::default()
-        };
-        map.stroke_path(&path, &paint, &pen, Transform::identity(), None);
+    stroke_layers(map, &path, scale);
+    Ok(())
+}
+
+fn arrow(map: &mut Pixmap, [x0, y0]: [f32; 2], [x1, y1]: [f32; 2], scale: f32) -> Result<()> {
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let len = dx.hypot(dy);
+    if len < 0.5 {
+        return Ok(());
     }
+    let angle = dy.atan2(dx);
+    let head = (14. * scale).min(len * 0.55).max(6. * scale);
+    let spread = 0.49_f32; // ~28 deg
+    let left = [
+        x1 - head * (angle - spread).cos(),
+        y1 - head * (angle - spread).sin(),
+    ];
+    let right = [
+        x1 - head * (angle + spread).cos(),
+        y1 - head * (angle + spread).sin(),
+    ];
+    let mut path = PathBuilder::new();
+    path.move_to(x0, y0);
+    path.line_to(x1, y1);
+    path.move_to(left[0], left[1]);
+    path.line_to(x1, y1);
+    path.line_to(right[0], right[1]);
+    let path = path.finish().context("Invalid arrow")?;
+    stroke_layers(map, &path, scale);
     Ok(())
 }
 
@@ -121,6 +171,7 @@ mod tests {
         let bytes = frame.encode(Selection {
             rect,
             strokes,
+            arrows: vec![],
             redactions,
             scale: 1.,
         })?;
@@ -180,5 +231,50 @@ mod tests {
         assert_eq!(&bytes[200..204], &[255; 4]);
         assert_eq!(&bytes[80..84], &[0, 0, 0, 255]);
         assert_eq!(&bytes[..4], &[106, 1, 2, 255]);
+    }
+    #[test]
+    fn arrows_render_with_head_and_are_covered_by_redactions() {
+        let frame = Frame {
+            width: 40,
+            height: 30,
+            rgba: [90, 90, 90, 255].repeat(40 * 30),
+        };
+        let rendered = frame
+            .render(Selection {
+                rect: [0, 0, 40, 30],
+                strokes: vec![],
+                arrows: vec![[[4., 15.], [30., 15.]]],
+                redactions: vec![[24, 10, 36, 20]],
+                scale: 1.,
+            })
+            .unwrap();
+        let px = |x: u32, y: u32| {
+            let i = (y * 40 + x) as usize * 4;
+            &rendered.rgba[i..i + 4]
+        };
+        // White shaft core and black halo remain visible outside the redaction.
+        assert_eq!(px(12, 15), &[255, 255, 255, 255]);
+        assert_eq!(px(12, 12), &[0, 0, 0, 255]);
+        // Redaction completely replaces the arrow tip and wings with opaque black.
+        for y in 10..20 {
+            for x in 24..36 {
+                assert_eq!(px(x, y), &[0, 0, 0, 255]);
+            }
+        }
+        // Frame stays reusable across multiple renders (needed for copy + send).
+        let unmasked = frame
+            .render(Selection {
+                rect: [0, 0, 40, 30],
+                strokes: vec![],
+                arrows: vec![[[4., 15.], [30., 15.]]],
+                redactions: vec![],
+                scale: 1.,
+            })
+            .unwrap();
+        let tip = (15 * 40 + 30) as usize * 4;
+        assert_eq!(&unmasked.rgba[tip..tip + 4], &[255, 255, 255, 255]);
+        // Arrowhead wing above the shaft near the tip is drawn (not background 90).
+        let wing = (12 * 40 + 24) as usize * 4;
+        assert_ne!(&unmasked.rgba[wing..wing + 4], &[90, 90, 90, 255]);
     }
 }

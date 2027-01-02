@@ -3581,6 +3581,7 @@ dependencies = [
  "capture-core",
  "objc2",
  "objc2-app-kit",
+ "objc2-foundation",
  "pulldown-cmark",
  "rfd",
  "serde",
