@@ -24,7 +24,7 @@
     await until("capture voice transcript", () => promptBox.value === "Check build");
     expect("capture voice manual send", !$("#send").disabled && !$(".send-wrap").classList.contains("countdown"));
     $("#mic").click();
-    await until("capture voice stopped", () => $("#mic").getAttribute("aria-pressed") === "false" && $("#voiceMeter").hidden);
+    await until("capture voice stopped and finalized", () => $("#mic").getAttribute("aria-pressed") === "false" && $("#voiceMeter").hidden && promptBox.value === "Check build.");
     promptBox.value = "";
     promptBox.oninput();
     expect("arrow tool", $("#arrow").offsetWidth > 0 && $("#copy").offsetWidth > 0);

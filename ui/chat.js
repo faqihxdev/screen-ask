@@ -21,6 +21,7 @@ const voice = createVoice({
   sendWrap: $(".send-wrap"),
   errorEl: $("#voiceError"),
   isAutoSendMode: () => composing,
+  hasOpenPicker: () => !picker.hidden || !!openPicker(),
   canStart: () => composing ? !sendingAsk : !form.hidden,
   onTextChange: () => {
     if (composing) $("form [role=alert]").hidden = true;
@@ -40,6 +41,7 @@ function layout() {
   if (composing) fitAskHeight();
 }
 window.onPickerToggle = () => {
+  voice.onPickerChange();
   if (composing) requestAnimationFrame(fitAskHeight);
 };
 

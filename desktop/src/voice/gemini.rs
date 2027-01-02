@@ -1,5 +1,5 @@
 //! Gemini Transcribe Live 1 WebSocket streaming for real-time voice dictation,
-//! plus Gemini Transcribe 1 batch WAV transcription and API key verification.
+//! plus API key validation.
 
 use crate::voice::{Ctrl, VoiceEvent, audio::RATE};
 use anyhow::{Result, anyhow, bail};
@@ -22,15 +22,8 @@ pub type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 const WS_URL: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const LIVE_MODEL: &str = "models/gemini-transcribe-live-1";
-const BATCH_URL: &str =
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent";
-const UPLOAD_URL: &str =
-    "https://generativelanguage.googleapis.com/upload/v1beta/files?uploadType=media";
-const FILES_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/";
 const CHECK_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1";
 
-/// Above ~46 s of 16 kHz mono WAV, upload raw bytes via the Files API.
-const INLINE_WAV_MAX: usize = 1_500_000;
 const MAX_SAMPLES_PER_MESSAGE: usize = 16_000;
 const SEND_THRESHOLD: usize = 1_600;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
@@ -44,28 +37,40 @@ fn http_agent(timeout: Duration) -> ureq::Agent {
         .build();
     ureq::Agent::config_builder()
         .tls_config(tls)
+        .max_redirects(0)
         .timeout_global(Some(timeout))
         .http_status_as_error(false)
         .build()
         .into()
 }
 
-fn transcription_config() -> Value {
-    json!({
-        "languageCodes": ["en-US"],
-        "mode": "SMART",
-    })
-}
-
+/// Omits `languageCodes` so Gemini auto-detects the spoken language.
 fn setup_message() -> Value {
     json!({
         "setup": {
             "model": LIVE_MODEL,
             "generationConfig": { "responseModalities": ["TEXT"] },
-            "inputAudioTranscription": transcription_config(),
+            "inputAudioTranscription": { "mode": "SMART" },
             "realtimeInputConfig": { "automaticActivityDetection": { "disabled": true } },
         }
     })
+}
+
+pub(crate) fn sanitize_error(message: &str, key: &str) -> String {
+    let trimmed = key.trim();
+    if trimmed.is_empty() {
+        message.to_owned()
+    } else {
+        message.replace(trimmed, "[redacted]")
+    }
+}
+
+fn mentions_api_key(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("api key")
+        || lower.contains("api_key")
+        || lower.contains("api-key")
+        || text.contains("API_KEY_INVALID")
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -110,10 +115,13 @@ pub(crate) fn parse_live_message(v: &Value) -> LiveMessage {
     }
 }
 
-fn close_reason(frame: Option<CloseFrame>) -> String {
+fn close_reason(frame: Option<CloseFrame>, key: &str) -> String {
     match frame {
-        Some(f) if f.reason.contains("API key") => "Gemini rejected the API key.".into(),
-        Some(f) if !f.reason.is_empty() => format!("Gemini closed the connection: {}", f.reason),
+        Some(f) if mentions_api_key(&f.reason) => "Gemini rejected the API key.".into(),
+        Some(f) if !f.reason.is_empty() => format!(
+            "Gemini closed the connection: {}",
+            sanitize_error(&f.reason, key)
+        ),
         _ => "Gemini closed the connection.".into(),
     }
 }
@@ -142,29 +150,23 @@ fn final_timeout(sent_samples: usize) -> Duration {
         .min(FINAL_TIMEOUT_MAX)
 }
 
-#[allow(dead_code)]
-fn batch_timeout(wav_bytes: usize) -> Duration {
-    let audio_secs = wav_bytes.saturating_sub(44) as u64 / (u64::from(RATE) * 2);
-    Duration::from_secs(20 + audio_secs / 3).min(Duration::from_secs(180))
-}
-
 async fn connect(key: String) -> Result<Ws> {
-    match tokio::time::timeout(CONNECT_TIMEOUT, open(key)).await {
+    match tokio::time::timeout(CONNECT_TIMEOUT, open(&key)).await {
         Ok(ws) => ws,
         Err(_) => bail!("Gemini took too long to connect."),
     }
 }
 
-async fn open(key: String) -> Result<Ws> {
+async fn open(key: &str) -> Result<Ws> {
     let mut req = WS_URL.into_client_request()?;
     req.headers_mut()
-        .insert("x-goog-api-key", HeaderValue::from_str(&key)?);
+        .insert("x-goog-api-key", HeaderValue::from_str(key)?);
     let (mut ws, _) = connect_async(req).await?;
     ws.send(Message::text(setup_message().to_string())).await?;
     while let Some(msg) = ws.next().await {
         let msg = msg?;
         if let Message::Close(frame) = msg {
-            bail!(close_reason(frame));
+            bail!(close_reason(frame, key));
         }
         if let Some(v) = json_of(&msg) {
             let parsed = parse_live_message(&v);
@@ -172,7 +174,10 @@ async fn open(key: String) -> Result<Ws> {
                 return Ok(ws);
             }
             if let Some(err) = parsed.error {
-                bail!("Gemini setup failed: {err}");
+                if mentions_api_key(&err) {
+                    bail!("Gemini rejected the API key.");
+                }
+                bail!("Gemini setup failed: {}", sanitize_error(&err, key));
             }
         }
     }
@@ -180,35 +185,59 @@ async fn open(key: String) -> Result<Ws> {
 }
 
 /// Runs one live Gemini Transcribe session, streaming interim and final transcripts as they arrive.
-pub async fn run_live<F>(
+/// Calls `on_finish` immediately when `Ctrl::Finish` is handled so the microphone is released
+/// before waiting for Gemini's final transcript.
+pub async fn run_live<F, G>(
     key: String,
     audio: UnboundedReceiver<Vec<i16>>,
     ctrl: UnboundedReceiver<Ctrl>,
+    on_finish: G,
     on_event: F,
 ) -> Result<()>
 where
     F: FnMut(VoiceEvent),
+    G: FnOnce(),
 {
-    run_live_session(connect(key), audio, ctrl, final_timeout, on_event).await
+    let key_for_sanitize = key.clone();
+    run_live_session(
+        connect(key),
+        &key_for_sanitize,
+        audio,
+        ctrl,
+        final_timeout,
+        on_finish,
+        on_event,
+    )
+    .await
+    .map_err(|err| anyhow!(sanitize_error(&format!("{err:#}"), &key_for_sanitize)))
 }
 
-pub(crate) async fn run_live_session<F>(
+pub(crate) async fn run_live_session<F, G>(
     conn: impl Future<Output = Result<Ws>>,
+    key: &str,
     mut audio: UnboundedReceiver<Vec<i16>>,
     mut ctrl: UnboundedReceiver<Ctrl>,
     timeout_for: impl Fn(usize) -> Duration,
+    on_finish: G,
     mut on_event: F,
 ) -> Result<()>
 where
     F: FnMut(VoiceEvent),
+    G: FnOnce(),
 {
+    let mut on_finish = Some(on_finish);
     let mut finish_requested = false;
     let mut conn = std::pin::pin!(conn);
     let ws = loop {
         tokio::select! {
             ws = &mut conn => break ws?,
             c = ctrl.recv(), if !finish_requested => match c {
-                Some(Ctrl::Finish) => finish_requested = true,
+                Some(Ctrl::Finish) => {
+                    if let Some(release_mic) = on_finish.take() {
+                        release_mic();
+                    }
+                    finish_requested = true;
+                }
                 _ => return Ok(()),
             },
         }
@@ -222,7 +251,6 @@ where
 
     let mut pending: Vec<i16> = Vec::with_capacity(MAX_SAMPLES_PER_MESSAGE);
     let mut sent_samples: usize = 0;
-    let mut audio_open = true;
     let mut finished = false;
     let mut deadline = Instant::now() + Duration::from_secs(3600);
     let mut latest_final = String::new();
@@ -241,6 +269,9 @@ where
     }
     macro_rules! finish {
         () => {
+            if let Some(release_mic) = on_finish.take() {
+                release_mic();
+            }
             while let Ok(chunk) = audio.try_recv() {
                 pending.extend(chunk);
             }
@@ -260,7 +291,7 @@ where
 
     loop {
         tokio::select! {
-            chunk = audio.recv(), if audio_open && !finished => match chunk {
+            chunk = audio.recv(), if !finished => match chunk {
                 Some(chunk) => {
                     pending.extend(chunk);
                     while let Ok(more) = audio.try_recv() {
@@ -270,22 +301,30 @@ where
                         flush!();
                     }
                 }
-                None => audio_open = false,
+                None => {
+                    // Audio sender dropped unexpectedly before Finish (e.g. mic disconnected).
+                    let _ = tx.close().await;
+                    bail!("Microphone disconnected.");
+                }
             },
-            c = ctrl.recv(), if !finished => match c {
-                Some(Ctrl::Finish) => { finish!(); }
+            c = ctrl.recv() => match c {
+                Some(Ctrl::Finish) if !finished => { finish!(); }
+                Some(Ctrl::Finish) => {}
                 _ => {
                     let _ = tx.close().await;
                     return Ok(());
                 }
             },
             msg = rx.next() => match msg {
-                Some(Ok(Message::Close(frame))) => bail!(close_reason(frame)),
+                Some(Ok(Message::Close(frame))) => bail!(close_reason(frame, key)),
                 Some(Ok(msg)) => {
                     let Some(v) = json_of(&msg) else { continue };
                     let parsed = parse_live_message(&v);
                     if let Some(err) = parsed.error {
-                        bail!("Gemini error: {err}");
+                        if mentions_api_key(&err) {
+                            bail!("Gemini rejected the API key.");
+                        }
+                        bail!("Gemini error: {}", sanitize_error(&err, key));
                     }
                     if let Some(text) = parsed.interim {
                         heard_words = true;
@@ -319,7 +358,7 @@ where
                         break;
                     }
                 }
-                Some(Err(e)) => return Err(anyhow!(e)),
+                Some(Err(e)) => return Err(anyhow!(sanitize_error(&e.to_string(), key))),
                 None => {
                     if finished && (!latest_final.is_empty() || !heard_words) {
                         break;
@@ -360,187 +399,38 @@ pub fn check_key(key: &str) -> Result<()> {
         .get(CHECK_URL)
         .header("x-goog-api-key", trimmed)
         .call()
-        .map_err(map_ureq_error)?;
+        .map_err(|e| map_ureq_error(e, trimmed))?;
     let status = resp.status().as_u16();
-    let body = resp.body_mut().read_to_string().map_err(map_ureq_error)?;
+    let body = resp
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| map_ureq_error(e, trimmed))?;
     if status >= 400 {
-        return Err(parse_http_error(status, &body));
+        return Err(parse_http_error(status, &body, trimmed));
+    }
+    if (300..400).contains(&status) {
+        bail!("Unexpected redirect while verifying Gemini API key.");
     }
     Ok(())
 }
 
-/// Transcribes a complete WAV recording via Gemini Transcribe 1 (`generateContent`).
-/// Uses inline data up to ~1.5 MB and falls back to the Files API for longer recordings.
-#[allow(dead_code)]
-pub async fn transcribe_wav(key: String, wav: Vec<u8>) -> Result<String> {
-    tokio::task::spawn_blocking(move || transcribe_wav_blocking(&key, &wav))
-        .await
-        .map_err(|e| anyhow!("Batch transcription task failed: {e}"))?
-}
-
-#[allow(dead_code)]
-fn transcribe_wav_blocking(key: &str, wav: &[u8]) -> Result<String> {
-    if wav.len() <= 44 {
-        return Ok(String::new());
-    }
-    let agent = http_agent(batch_timeout(wav.len()));
-    if wav.len() <= INLINE_WAV_MAX {
-        let part = json!({
-            "inlineData": {
-                "mimeType": "audio/wav",
-                "data": STANDARD.encode(wav),
-            }
-        });
-        return generate_content(&agent, key, part);
-    }
-
-    let uploaded = upload_wav(&agent, key, wav)?;
-    struct FileCleanup {
-        key: String,
-        name: String,
-    }
-    impl Drop for FileCleanup {
-        fn drop(&mut self) {
-            let key = std::mem::take(&mut self.key);
-            let name = std::mem::take(&mut self.name);
-            std::thread::spawn(move || delete_uploaded_file(&key, &name));
-        }
-    }
-    let _cleanup = FileCleanup {
-        key: key.to_owned(),
-        name: uploaded.name.clone(),
-    };
-    wait_until_active(&agent, key, &uploaded.name, uploaded.state.as_deref())?;
-    let part = json!({
-        "fileData": {
-            "mimeType": "audio/wav",
-            "fileUri": uploaded.uri,
-        }
-    });
-    generate_content(&agent, key, part)
-}
-
-#[allow(dead_code)]
-struct UploadedFile {
-    name: String,
-    uri: String,
-    state: Option<String>,
-}
-
-#[allow(dead_code)]
-fn upload_wav(agent: &ureq::Agent, key: &str, wav: &[u8]) -> Result<UploadedFile> {
-    let mut resp = agent
-        .post(UPLOAD_URL)
-        .header("x-goog-api-key", key)
-        .header("Content-Type", "audio/wav")
-        .header("X-Goog-Upload-Protocol", "raw")
-        .send(wav)
-        .map_err(map_ureq_error)?;
-    let status = resp.status().as_u16();
-    let body = resp.body_mut().read_to_string().map_err(map_ureq_error)?;
-    if status >= 400 {
-        return Err(parse_http_error(status, &body));
-    }
-    let v: Value =
-        serde_json::from_str(&body).map_err(|e| anyhow!("Invalid Gemini upload response: {e}"))?;
-    let file = &v["file"];
-    let name = file["name"]
-        .as_str()
-        .filter(|n| n.starts_with("files/"))
-        .ok_or_else(|| anyhow!("Gemini upload returned no file name."))?
-        .to_owned();
-    let uri = file["uri"]
-        .as_str()
-        .ok_or_else(|| anyhow!("Gemini upload returned no file URI."))?
-        .to_owned();
-    let state = file["state"].as_str().map(str::to_owned);
-    Ok(UploadedFile { name, uri, state })
-}
-
-#[allow(dead_code)]
-fn wait_until_active(
-    agent: &ureq::Agent,
-    key: &str,
-    name: &str,
-    initial_state: Option<&str>,
-) -> Result<()> {
-    let mut state = initial_state.unwrap_or("ACTIVE").to_owned();
-    for _ in 0..30 {
-        match state.as_str() {
-            "ACTIVE" => return Ok(()),
-            "FAILED" => bail!("Gemini couldn’t process the uploaded audio."),
-            _ => {}
-        }
-        std::thread::sleep(Duration::from_millis(500));
-        let mut resp = agent
-            .get(&format!("{FILES_BASE}{name}"))
-            .header("x-goog-api-key", key)
-            .call()
-            .map_err(map_ureq_error)?;
-        let status = resp.status().as_u16();
-        let body = resp.body_mut().read_to_string().map_err(map_ureq_error)?;
-        if status >= 400 {
-            return Err(parse_http_error(status, &body));
-        }
-        let v: Value =
-            serde_json::from_str(&body).map_err(|e| anyhow!("Invalid Gemini file status: {e}"))?;
-        state = v["state"].as_str().unwrap_or("ACTIVE").to_owned();
-    }
-    bail!("Gemini took too long to process the audio.")
-}
-
-#[allow(dead_code)]
-fn delete_uploaded_file(key: &str, name: &str) {
-    if !name.starts_with("files/") {
-        return;
-    }
-    let agent = http_agent(Duration::from_secs(5));
-    let _ = agent
-        .delete(&format!("{FILES_BASE}{name}"))
-        .header("x-goog-api-key", key)
-        .call();
-}
-
-#[allow(dead_code)]
-fn generate_content(agent: &ureq::Agent, key: &str, audio_part: Value) -> Result<String> {
-    let payload = json!({
-        "contents": [{
-            "role": "user",
-            "parts": [audio_part],
-        }],
-        "generationConfig": {
-            "audioTranscriptionConfig": transcription_config(),
-        }
-    });
-    let mut resp = agent
-        .post(BATCH_URL)
-        .header("x-goog-api-key", key)
-        .header("Content-Type", "application/json")
-        .send_json(&payload)
-        .map_err(map_ureq_error)?;
-    let status = resp.status().as_u16();
-    let body = resp.body_mut().read_to_string().map_err(map_ureq_error)?;
-    parse_batch_response(status, &body)
-}
-
-fn map_ureq_error(e: ureq::Error) -> anyhow::Error {
+fn map_ureq_error(e: ureq::Error, key: &str) -> anyhow::Error {
     match e {
         ureq::Error::Timeout(_) => anyhow!("Gemini took too long to respond."),
-        other => anyhow!("Couldn’t reach Gemini: {other}"),
+        other => anyhow!(
+            "Couldn’t reach Gemini: {}",
+            sanitize_error(&other.to_string(), key)
+        ),
     }
 }
 
-fn parse_http_error(status: u16, body: &str) -> anyhow::Error {
-    let message = serde_json::from_str::<Value>(body)
+fn parse_http_error(status: u16, body: &str, key: &str) -> anyhow::Error {
+    let raw_message = serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|v| v["error"]["message"].as_str().map(str::to_owned))
         .unwrap_or_else(|| body.chars().take(200).collect());
-    let lower = message.to_lowercase();
-    if matches!(status, 400 | 401 | 403)
-        && (lower.contains("api key")
-            || lower.contains("api_key")
-            || body.contains("API_KEY_INVALID"))
-    {
+    let message = sanitize_error(&raw_message, key);
+    if matches!(status, 400 | 401 | 403) && (mentions_api_key(&message) || mentions_api_key(body)) {
         return anyhow!("Gemini rejected the API key.");
     }
     if status == 429 {
@@ -552,37 +442,46 @@ fn parse_http_error(status: u16, body: &str) -> anyhow::Error {
     anyhow!("Gemini error ({status}): {message}")
 }
 
-#[allow(dead_code)]
-fn parse_batch_response(status: u16, body: &str) -> Result<String> {
-    if status >= 400 {
-        return Err(parse_http_error(status, body));
-    }
-    let v: Value =
-        serde_json::from_str(body).map_err(|e| anyhow!("Invalid Gemini response: {e}"))?;
-    let Some(candidate) = v["candidates"].as_array().and_then(|c| c.first()) else {
-        if let Some(reason) = v["promptFeedback"]["blockReason"].as_str() {
-            bail!("Gemini blocked the audio: {reason}");
-        }
-        bail!("Gemini returned no transcript.");
-    };
-    let Some(parts) = candidate["content"]["parts"].as_array() else {
-        if candidate["finishReason"].as_str() == Some("STOP") {
-            return Ok(String::new());
-        }
-        bail!("Gemini returned no transcript.");
-    };
-    let mut text = String::new();
-    for part in parts {
-        if let Some(t) = part["text"].as_str() {
-            text.push_str(t);
-        }
-    }
-    Ok(text.trim().to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    #[test]
+    fn setup_message_uses_smart_mode_without_hardcoded_language() {
+        let setup = setup_message();
+        let cfg = &setup["setup"]["inputAudioTranscription"];
+        assert_eq!(cfg["mode"], "SMART");
+        assert!(cfg.get("languageCodes").is_none());
+    }
+
+    #[test]
+    fn error_sanitization_redacts_api_key_and_detects_key_errors_case_insensitively() {
+        let secret = "AIzaSy-secret-token-123";
+        let scrubbed = sanitize_error("Bad request for key AIzaSy-secret-token-123", secret);
+        assert!(!scrubbed.contains(secret));
+        assert!(scrubbed.contains("[redacted]"));
+
+        let close = CloseFrame {
+            code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Policy,
+            reason: "invalid api key AIzaSy-secret-token-123".into(),
+        };
+        assert_eq!(
+            close_reason(Some(close), secret),
+            "Gemini rejected the API key."
+        );
+
+        let generic_close = CloseFrame {
+            code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Abnormal,
+            reason: "rejected AIzaSy-secret-token-123".into(),
+        };
+        let reason = close_reason(Some(generic_close), secret);
+        assert!(!reason.contains(secret));
+        assert!(reason.contains("[redacted]"));
+    }
 
     #[test]
     fn live_message_parser_handles_setup_interim_final_and_errors() {
@@ -640,19 +539,6 @@ mod tests {
         assert!(parse_live_message(&json_of(&bin).unwrap()).setup_complete);
     }
 
-    #[test]
-    fn batch_response_parser_handles_text_silence_and_errors() {
-        let ok = r#"{"candidates":[{"content":{"parts":[{"text":"Hello "},{"text":"world."}]},"finishReason":"STOP"}]}"#;
-        assert_eq!(parse_batch_response(200, ok).unwrap(), "Hello world.");
-
-        let silent = r#"{"candidates":[{"finishReason":"STOP"}]}"#;
-        assert_eq!(parse_batch_response(200, silent).unwrap(), "");
-
-        let bad_key = r#"{"error":{"code":400,"message":"API key not valid."}}"#;
-        let err = parse_batch_response(400, bad_key).unwrap_err().to_string();
-        assert!(err.contains("API key"), "got: {err}");
-    }
-
     async fn mock_live_ws(streaming_frames: Vec<Value>, finish_frames: Vec<Value>) -> Result<Ws> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
@@ -687,7 +573,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn live_ws_streams_interim_then_final_transcripts() {
+    async fn live_ws_streams_interim_then_final_and_releases_mic_on_finish() {
         let (audio_tx, audio_rx) = tokio::sync::mpsc::unbounded_channel();
         let (ctrl_tx, ctrl_rx) = tokio::sync::mpsc::unbounded_channel();
         let _ = audio_tx.send(vec![200_i16; 1600]);
@@ -698,17 +584,23 @@ mod tests {
         })];
         let finishing = vec![json!({
             "serverContent": {
-                "inputTranscription": { "text": "Check build" },
+                "inputTranscription": { "text": "Check build." },
                 "turnComplete": true
             }
         })];
+        let mic_released = Arc::new(AtomicBool::new(false));
+        let mic_released_cb = mic_released.clone();
         let mut events = Vec::new();
         let ctrl_send = ctrl_tx.clone();
         run_live_session(
             mock_live_ws(streaming, finishing),
+            "test-key",
             audio_rx,
             ctrl_rx,
             |_| Duration::from_secs(2),
+            move || {
+                mic_released_cb.store(true, Ordering::SeqCst);
+            },
             |ev| {
                 if matches!(
                     &ev,
@@ -724,6 +616,7 @@ mod tests {
         )
         .await
         .unwrap();
+        assert!(mic_released.load(Ordering::SeqCst));
         assert_eq!(
             events,
             vec![
@@ -732,7 +625,7 @@ mod tests {
                     is_final: false,
                 },
                 VoiceEvent::Transcript {
-                    text: "Check build".into(),
+                    text: "Check build.".into(),
                     is_final: true,
                 },
             ]
@@ -747,13 +640,34 @@ mod tests {
         let mut events = Vec::new();
         run_live_session(
             mock_live_ws(Vec::new(), Vec::new()),
+            "test-key",
             audio_rx,
             ctrl_rx,
             |_| Duration::from_secs(2),
+            || {},
             |ev| events.push(ev),
         )
         .await
         .unwrap();
         assert!(events.is_empty());
+    }
+
+    #[tokio::test]
+    async fn live_ws_fails_when_audio_channel_drops_unexpectedly() {
+        let (audio_tx, audio_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
+        let (_ctrl_tx, ctrl_rx) = tokio::sync::mpsc::unbounded_channel();
+        drop(audio_tx);
+        let err = run_live_session(
+            mock_live_ws(Vec::new(), Vec::new()),
+            "test-key",
+            audio_rx,
+            ctrl_rx,
+            |_| Duration::from_secs(2),
+            || {},
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("Microphone disconnected"));
     }
 }

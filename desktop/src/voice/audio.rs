@@ -279,29 +279,6 @@ impl Processor {
     }
 }
 
-/// Encodes 16 kHz mono i16 PCM samples as a standard 44-byte header WAV file.
-#[allow(dead_code)]
-pub fn encode_wav(samples: &[i16]) -> Vec<u8> {
-    let data_bytes = (samples.len() * 2) as u32;
-    let mut out = Vec::with_capacity(44 + data_bytes as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16_u32.to_le_bytes()); // PCM chunk size
-    out.extend_from_slice(&1_u16.to_le_bytes()); // PCM format
-    out.extend_from_slice(&1_u16.to_le_bytes()); // mono
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes()); // byte rate
-    out.extend_from_slice(&2_u16.to_le_bytes()); // block align
-    out.extend_from_slice(&16_u16.to_le_bytes()); // bits per sample
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_bytes.to_le_bytes());
-    for s in samples {
-        out.extend_from_slice(&s.to_le_bytes());
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,13 +295,5 @@ mod tests {
         assert!((1590..=1610).contains(&out.len()), "got {}", out.len());
         let rms = f32::from_bits(level.load(Ordering::Relaxed));
         assert!(rms > 0.35 && rms < 0.65, "rms={rms}");
-    }
-
-    #[test]
-    fn wav_header_matches_pcm_length() {
-        let wav = encode_wav(&[100, -200, 300]);
-        assert_eq!(&wav[0..4], b"RIFF");
-        assert_eq!(&wav[8..12], b"WAVE");
-        assert_eq!(wav.len(), 44 + 6);
     }
 }

@@ -9,6 +9,7 @@ function createVoice({
   onTextChange,
   onAutoSend,
   isAutoSendMode = () => false,
+  hasOpenPicker = () => false,
   canStart = () => true,
 }) {
   const listen = window.__TAURI__?.event?.listen;
@@ -19,16 +20,20 @@ function createVoice({
   const SILENCE_WAIT_MS = 1200;
   const AUTO_SEND_MS = 1200;
 
+  let readyDone = false;
   let listening = false;
+  let finalizing = false;
+  let autoSendAfterFinalize = false;
   let activeGen = 0;
   let acceptTranscriptGen = 0;
-  let sessionId = 0;
+  let activeSessionId = 0;
   let minSessionId = 0;
   let prefix = "";
   let heardSpeech = false;
   let silenceTimer = null;
   let countdownTimer = null;
   let countdownActive = false;
+  let applyingTranscript = false;
   let tick = 0;
 
   function setError(message) {
@@ -63,7 +68,7 @@ function createVoice({
   }
 
   function startCountdown() {
-    if (!listening || !isAutoSendMode() || !heardSpeech || !textarea.value.trim()) return;
+    if (!isAutoSendMode() || hasOpenPicker() || !textarea.value.trim()) return;
     clearCountdown();
     countdownActive = true;
     if (ring && sendWrap) {
@@ -74,22 +79,29 @@ function createVoice({
     }
     const gen = activeGen;
     countdownTimer = setTimeout(() => {
-      if (!countdownActive || gen !== activeGen) return;
+      if (!countdownActive || gen !== activeGen || hasOpenPicker()) return;
       clearCountdown();
-      stopVisuals();
-      acceptTranscriptGen = 0;
-      invoke("voice_cancel").catch(() => {});
       onAutoSend?.();
     }, AUTO_SEND_MS);
   }
 
+  function finishForAutoSend() {
+    if (!listening || !isAutoSendMode() || !heardSpeech || hasOpenPicker() || !textarea.value.trim()) return;
+    clearCountdown();
+    finalizing = true;
+    autoSendAfterFinalize = true;
+    stopVisuals();
+    const sid = activeSessionId || null;
+    invoke("voice_stop", sid ? { sessionId: sid } : {}).catch(() => {});
+  }
+
   function scheduleSilence() {
     clearCountdown();
-    if (!listening || !isAutoSendMode() || !heardSpeech) return;
+    if (!listening || !isAutoSendMode() || !heardSpeech || hasOpenPicker()) return;
     const gen = activeGen;
     silenceTimer = setTimeout(() => {
-      if (gen !== activeGen || !listening) return;
-      startCountdown();
+      if (gen !== activeGen || !listening || hasOpenPicker()) return;
+      finishForAutoSend();
     }, SILENCE_WAIT_MS);
   }
 
@@ -114,9 +126,14 @@ function createVoice({
   function applyTranscript(text) {
     const next = combine(prefix, text);
     if (textarea.value !== next) {
-      textarea.value = next;
-      textarea.selectionStart = textarea.selectionEnd = next.length;
-      onTextChange?.();
+      applyingTranscript = true;
+      try {
+        textarea.value = next;
+        textarea.selectionStart = textarea.selectionEnd = next.length;
+        onTextChange?.();
+      } finally {
+        applyingTranscript = false;
+      }
     }
   }
 
@@ -124,17 +141,17 @@ function createVoice({
     if (!ev || typeof ev !== "object") return;
     if (typeof ev.session === "number" && ev.session > 0) {
       if (ev.session <= minSessionId) return;
-      if (sessionId > 0 && ev.session !== sessionId) return;
-      if (sessionId === 0 && (listening || acceptTranscriptGen === activeGen)) {
-        sessionId = ev.session;
-      } else if (sessionId === 0) {
+      if (activeSessionId > 0 && ev.session !== activeSessionId) return;
+      if (activeSessionId === 0 && (listening || finalizing || acceptTranscriptGen === activeGen)) {
+        activeSessionId = ev.session;
+      } else if (activeSessionId === 0) {
         return;
       }
     }
     if (ev.type === "level") {
       if (!listening) return;
       drawLevel(ev.rms);
-      if (isAutoSendMode() && heardSpeech && ev.rms >= SILENCE_RMS) {
+      if (isAutoSendMode() && heardSpeech && !hasOpenPicker() && ev.rms >= SILENCE_RMS) {
         scheduleSilence();
       }
       return;
@@ -146,39 +163,55 @@ function createVoice({
         heardSpeech = true;
         setError("");
         applyTranscript(text);
-        if (listening && isAutoSendMode()) scheduleSilence();
+        if (listening && isAutoSendMode() && !hasOpenPicker()) scheduleSilence();
       }
       return;
     }
     if (ev.type === "error") {
+      if (activeSessionId > minSessionId) minSessionId = activeSessionId;
+      activeSessionId = 0;
+      finalizing = false;
+      autoSendAfterFinalize = false;
+      acceptTranscriptGen = 0;
       clearCountdown();
       stopVisuals();
-      acceptTranscriptGen = 0;
-      sessionId = 0;
       setError(ev.message || "Voice input unavailable.");
       return;
     }
     if (ev.type === "stopped") {
+      const shouldAutoSend = autoSendAfterFinalize && acceptTranscriptGen === activeGen;
+      if (activeSessionId > minSessionId) minSessionId = activeSessionId;
+      activeSessionId = 0;
+      finalizing = false;
+      autoSendAfterFinalize = false;
+      acceptTranscriptGen = 0;
       clearCountdown();
       stopVisuals();
-      acceptTranscriptGen = 0;
-      sessionId = 0;
+      if (shouldAutoSend && isAutoSendMode() && !hasOpenPicker() && textarea.value.trim()) {
+        startCountdown();
+      }
     }
   }
 
-  const ready = listen
+  const ready = (listen
     ? listen("voice", event => handleEvent(event.payload)).catch(() => () => {})
-    : Promise.resolve(() => {});
+    : Promise.resolve(() => {})
+  ).then(unlisten => {
+    readyDone = true;
+    return unlisten;
+  });
 
   async function start() {
     if (listening || !canStart()) return false;
-    await ready;
+    if (!readyDone) await ready;
     clearCountdown();
     setError("");
     const gen = ++activeGen;
     acceptTranscriptGen = gen;
-    if (sessionId > minSessionId) minSessionId = sessionId;
-    sessionId = 0;
+    if (activeSessionId > minSessionId) minSessionId = activeSessionId;
+    activeSessionId = 0;
+    finalizing = false;
+    autoSendAfterFinalize = false;
     prefix = textarea.value;
     heardSpeech = false;
     listening = true;
@@ -193,17 +226,19 @@ function createVoice({
       const id = await invoke("voice_start");
       if (gen !== activeGen) {
         if (typeof id === "number" && id > minSessionId) minSessionId = id;
-        invoke("voice_cancel").catch(() => {});
+        if (typeof id === "number") invoke("voice_cancel", { sessionId: id }).catch(() => {});
         return false;
       }
-      if (typeof id === "number") sessionId = id;
+      if (typeof id === "number") activeSessionId = id;
       return true;
     } catch (err) {
       if (gen === activeGen) {
         clearCountdown();
         stopVisuals();
+        finalizing = false;
+        autoSendAfterFinalize = false;
         acceptTranscriptGen = 0;
-        sessionId = 0;
+        activeSessionId = 0;
         setError(String(err));
       }
       return false;
@@ -212,21 +247,29 @@ function createVoice({
 
   function stop() {
     clearCountdown();
+    autoSendAfterFinalize = false;
     if (!listening) return;
+    finalizing = true;
     stopVisuals();
-    invoke("voice_stop").catch(() => {});
+    const sid = activeSessionId || null;
+    invoke("voice_stop", sid ? { sessionId: sid } : {}).catch(() => {});
   }
 
   function cancel() {
-    const wasActive = listening || countdownActive || acceptTranscriptGen === activeGen;
-    if (sessionId > minSessionId) minSessionId = sessionId;
-    sessionId = 0;
+    const cancelId = activeSessionId;
+    const wasActive = listening || finalizing || countdownActive || acceptTranscriptGen === activeGen;
+    if (activeSessionId > minSessionId) minSessionId = activeSessionId;
+    activeSessionId = 0;
     activeGen++;
     acceptTranscriptGen = 0;
+    finalizing = false;
+    autoSendAfterFinalize = false;
     heardSpeech = false;
     clearCountdown();
     stopVisuals();
-    if (wasActive) invoke("voice_cancel").catch(() => {});
+    if (wasActive && cancelId > 0) {
+      invoke("voice_cancel", { sessionId: cancelId }).catch(() => {});
+    }
   }
 
   function toggle() {
@@ -234,8 +277,15 @@ function createVoice({
     else start();
   }
 
+  function onPickerChange() {
+    if (hasOpenPicker()) {
+      autoSendAfterFinalize = false;
+      clearCountdown();
+    }
+  }
+
   function handleEscape() {
-    if (countdownActive) {
+    if (countdownActive || finalizing) {
       cancel();
       textarea.focus();
       return true;
@@ -248,11 +298,20 @@ function createVoice({
     return false;
   }
 
-  // Typing any printable key, Backspace, or pasting cancels the mic silently with zero delay.
+  // Any native user edit (typing, Backspace, Delete, Ctrl+A+Delete, Shift+Enter, paste)
+  // immediately cancels voice and drops any pending final transcript.
+  textarea.addEventListener("input", () => {
+    if (applyingTranscript) return;
+    if (listening || finalizing || countdownActive || acceptTranscriptGen === activeGen) {
+      cancel();
+    }
+  });
+
   textarea.addEventListener("keydown", e => {
     if (e.isComposing || e.keyCode === 229 || e.key === "Escape") return;
     const printable = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
-    if ((listening || countdownActive) && (printable || e.key === "Backspace")) {
+    const editKey = printable || e.key === "Backspace" || e.key === "Delete" || (e.key === "Enter" && e.shiftKey);
+    if ((listening || finalizing || countdownActive || acceptTranscriptGen === activeGen) && editKey) {
       cancel();
       return;
     }
@@ -262,7 +321,7 @@ function createVoice({
   });
 
   textarea.addEventListener("paste", () => {
-    if (listening || countdownActive) cancel();
+    if (listening || finalizing || countdownActive || acceptTranscriptGen === activeGen) cancel();
   });
 
   document.addEventListener("keydown", e => {
@@ -284,6 +343,7 @@ function createVoice({
     stop,
     cancel,
     toggle,
+    onPickerChange,
     handleEscape,
     isListening: () => listening,
     isCountingDown: () => countdownActive,

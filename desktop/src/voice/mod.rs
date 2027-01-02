@@ -110,23 +110,25 @@ impl VoiceHub {
         false
     }
 
-    fn finish_for(&self, label: &str) -> bool {
+    fn finish_for(&self, label: &str, session_id: Option<u64>) -> bool {
         let guard = self.inner.lock().unwrap();
         let Some(active) = guard.active.as_ref() else {
             return false;
         };
-        if active.label != label {
+        if active.label != label || session_id.is_some_and(|want| active.id != want) {
             return false;
         }
         active.ctrl.send(Ctrl::Finish);
         true
     }
 
-    fn cancel_owned(&self, label: &str) -> Option<u64> {
+    fn cancel_owned(&self, label: &str, session_id: Option<u64>) -> Option<u64> {
         let mut guard = self.inner.lock().unwrap();
-        if guard.active.as_ref().is_some_and(|s| s.label == label)
-            && let Some(active) = guard.active.take()
-        {
+        let matches = guard
+            .active
+            .as_ref()
+            .is_some_and(|s| s.label == label && session_id.is_none_or(|want| s.id == want));
+        if matches && let Some(active) = guard.active.take() {
             active.cancelled.store(true, Ordering::SeqCst);
             active.ctrl.send(Ctrl::Cancel);
             return Some(active.id);
@@ -155,7 +157,7 @@ pub fn engine_label() -> &'static str {
 /// Silently cancels any active voice session belonging to `label` (e.g. on window close or submit).
 pub fn cancel_for(app: &AppHandle, label: &str) {
     let hub = &app.state::<State>().voice;
-    let _ = hub.cancel_owned(label);
+    let _ = hub.cancel_owned(label, None);
 }
 
 fn emit(app: &AppHandle, label: &str, session: u64, event: VoiceEvent) {
@@ -227,75 +229,97 @@ fn start_gemini(
     let (pcm_tx, pcm_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
     let (ctrl_tx, ctrl_rx) = tokio::sync::mpsc::unbounded_channel::<Ctrl>();
 
-    let id_slot = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let err_app = app.clone();
-    let err_label = label.clone();
-    let err_cancelled = cancelled.clone();
-    let err_id = id_slot.clone();
-    let audio = audio::AudioCapture::start(Some(pcm_tx), move |message| {
-        if !err_cancelled.load(Ordering::SeqCst) {
-            let sid = err_id.load(Ordering::SeqCst);
-            emit(&err_app, &err_label, sid, VoiceEvent::Error { message });
-            emit(&err_app, &err_label, sid, VoiceEvent::Stopped);
-        }
-    })
-    .map_err(|e| format!("{e:#}"))?;
-
+    // Install into VoiceHub before opening the microphone so a concurrent cancel or window close
+    // always sets `cancelled` and is caught immediately after `AudioCapture::start` returns.
     let id = app.state::<State>().voice.install(
         label.clone(),
         cancelled.clone(),
-        StopChannel::Async(ctrl_tx),
+        StopChannel::Async(ctrl_tx.clone()),
     );
-    id_slot.store(id, Ordering::SeqCst);
+
+    let mic_error = Arc::new(Mutex::new(None::<String>));
+    let err_slot = mic_error.clone();
+    let err_ctrl = ctrl_tx.clone();
+    let err_cancelled = cancelled.clone();
+    let audio = match audio::AudioCapture::start(Some(pcm_tx), move |message| {
+        if !err_cancelled.load(Ordering::SeqCst) {
+            *err_slot.lock().unwrap() = Some(message);
+            let _ = err_ctrl.send(Ctrl::Cancel);
+        }
+    }) {
+        Ok(audio) => audio,
+        Err(err) => {
+            app.state::<State>().voice.clear_if_current(id);
+            return Err(format!("{err:#}"));
+        }
+    };
+
+    if cancelled.load(Ordering::SeqCst) {
+        drop(audio);
+        app.state::<State>().voice.clear_if_current(id);
+        return Ok(id);
+    }
 
     let app_bg = app.clone();
     let label_bg = label;
     tauri::async_runtime::spawn(async move {
-        let audio = Arc::new(audio);
+        let audio_slot = Arc::new(Mutex::new(Some(audio)));
+        let meter_stop = Arc::new(AtomicBool::new(false));
+
         let level_app = app_bg.clone();
         let level_label = label_bg.clone();
-        let level_audio = audio.clone();
+        let level_audio = audio_slot.clone();
         let level_cancelled = cancelled.clone();
+        let level_stop = meter_stop.clone();
         let meter = tauri::async_runtime::spawn(async move {
             let mut tick = tokio::time::interval(std::time::Duration::from_millis(33));
             loop {
                 tick.tick().await;
-                if level_cancelled.load(Ordering::SeqCst) {
+                if level_cancelled.load(Ordering::SeqCst) || level_stop.load(Ordering::SeqCst) {
                     break;
                 }
-                emit(
-                    &level_app,
-                    &level_label,
-                    id,
-                    VoiceEvent::Level {
-                        rms: level_audio.level(),
-                    },
-                );
+                let rms = match level_audio.lock().unwrap().as_ref() {
+                    Some(capture) => capture.level(),
+                    None => break,
+                };
+                emit(&level_app, &level_label, id, VoiceEvent::Level { rms });
             }
         });
 
-        let result = gemini::run_live(key, pcm_rx, ctrl_rx, |ev| {
-            if !cancelled.load(Ordering::SeqCst) {
-                emit(&app_bg, &label_bg, id, ev);
-            }
-        })
+        let finish_audio = audio_slot.clone();
+        let finish_stop = meter_stop.clone();
+        let result = gemini::run_live(
+            key,
+            pcm_rx,
+            ctrl_rx,
+            move || {
+                // Release the OS microphone and stop level polling immediately on Finish
+                // while waiting for Gemini's cleaned final transcript.
+                finish_stop.store(true, Ordering::SeqCst);
+                let _ = finish_audio.lock().unwrap().take();
+            },
+            |ev| {
+                if !cancelled.load(Ordering::SeqCst) {
+                    emit(&app_bg, &label_bg, id, ev);
+                }
+            },
+        )
         .await;
 
+        meter_stop.store(true, Ordering::SeqCst);
         meter.abort();
-        drop(audio);
+        let _ = audio_slot.lock().unwrap().take();
         let still_current = app_bg.state::<State>().voice.clear_if_current(id);
         if cancelled.load(Ordering::SeqCst) || !still_current {
             return;
         }
-        if let Err(err) = result {
-            emit(
-                &app_bg,
-                &label_bg,
-                id,
-                VoiceEvent::Error {
-                    message: format!("{err:#}"),
-                },
-            );
+        let failure = mic_error
+            .lock()
+            .unwrap()
+            .take()
+            .or_else(|| result.err().map(|err| format!("{err:#}")));
+        if let Some(message) = failure {
+            emit(&app_bg, &label_bg, id, VoiceEvent::Error { message });
         }
         emit(&app_bg, &label_bg, id, VoiceEvent::Stopped);
     });
@@ -342,17 +366,28 @@ fn start_os_speech(
 }
 
 #[tauri::command]
-pub async fn voice_stop(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+pub async fn voice_stop(
+    app: AppHandle,
+    window: WebviewWindow,
+    session_id: Option<u64>,
+) -> Result<(), String> {
     allowed_voice_window(&window)?;
-    let _ = app.state::<State>().voice.finish_for(window.label());
+    let _ = app
+        .state::<State>()
+        .voice
+        .finish_for(window.label(), session_id);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn voice_cancel(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+pub async fn voice_cancel(
+    app: AppHandle,
+    window: WebviewWindow,
+    session_id: Option<u64>,
+) -> Result<(), String> {
     allowed_voice_window(&window)?;
     let label = window.label();
-    if let Some(id) = app.state::<State>().voice.cancel_owned(label) {
+    if let Some(id) = app.state::<State>().voice.cancel_owned(label, session_id) {
         emit(&app, label, id, VoiceEvent::Stopped);
     }
     Ok(())
@@ -392,7 +427,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn voice_hub_cancel_and_teardown_respects_window_ownership() {
+    fn voice_hub_cancel_and_teardown_respects_window_ownership_and_session_id() {
         let hub = VoiceHub::default();
         assert!(hub.is_idle());
 
@@ -406,18 +441,21 @@ mod tests {
         assert!(!hub.is_idle());
 
         // Canceling or finishing from another window leaves chat-a untouched.
-        assert!(hub.cancel_owned("chat-b").is_none());
-        assert!(!hub.finish_for("chat-b"));
+        assert!(hub.cancel_owned("chat-b", None).is_none());
+        assert!(!hub.finish_for("chat-b", None));
+        // Mismatched session_id from the same window is also ignored.
+        assert!(hub.cancel_owned("chat-a", Some(id_a + 99)).is_none());
+        assert!(!hub.finish_for("chat-a", Some(id_a + 99)));
         assert!(!cancelled_a.load(Ordering::SeqCst));
         assert!(rx_a.try_recv().is_err());
 
-        // Finishing for the owner sends Finish without dropping the session yet.
-        assert!(hub.finish_for("chat-a"));
+        // Finishing with the matching session_id sends Finish without dropping the session yet.
+        assert!(hub.finish_for("chat-a", Some(id_a)));
         assert_eq!(rx_a.try_recv().unwrap(), Ctrl::Finish);
         assert!(!hub.is_idle());
 
-        // Canceling for the owner marks cancelled, sends Cancel, and clears slot to idle.
-        assert_eq!(hub.cancel_owned("chat-a"), Some(id_a));
+        // Canceling with the matching session_id marks cancelled, sends Cancel, and clears slot.
+        assert_eq!(hub.cancel_owned("chat-a", Some(id_a)), Some(id_a));
         assert!(cancelled_a.load(Ordering::SeqCst));
         assert_eq!(rx_a.try_recv().unwrap(), Ctrl::Cancel);
         assert!(hub.is_idle());

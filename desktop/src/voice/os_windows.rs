@@ -72,27 +72,38 @@ where
     let emit = Arc::new(emit);
     let level_emit = emit.clone();
     let level_cancelled = cancelled.clone();
-    let err_emit = emit.clone();
+    let mic_dead = Arc::new(AtomicBool::new(false));
+    let mic_error = Arc::new(Mutex::new(None::<String>));
+    let err_dead = mic_dead.clone();
+    let err_slot = mic_error.clone();
     let err_cancelled = cancelled.clone();
 
     // Shared WASAPI stream supplies real-time 30 Hz RMS levels while WinRT or SAPI recognizes.
     let audio = AudioCapture::start(None, move |message| {
         if !err_cancelled.load(Ordering::SeqCst) {
-            err_emit(VoiceEvent::Error { message });
+            *err_slot.lock().unwrap() = Some(message);
+            err_dead.store(true, Ordering::SeqCst);
         }
     })?;
+
+    if cancelled.load(Ordering::SeqCst) {
+        drop(audio);
+        return Ok(());
+    }
 
     thread::Builder::new()
         .name("screenask-win-speech".into())
         .spawn(move || {
             let meter_stop = Arc::new(AtomicBool::new(false));
             let meter_flag = meter_stop.clone();
+            let meter_dead = mic_dead.clone();
             let meter_audio = Arc::new(audio);
             let meter_ref = meter_audio.clone();
             let meter = thread::Builder::new()
                 .name("screenask-win-meter".into())
                 .spawn(move || {
                     while !meter_flag.load(Ordering::Relaxed)
+                        && !meter_dead.load(Ordering::SeqCst)
                         && !level_cancelled.load(Ordering::SeqCst)
                     {
                         level_emit(VoiceEvent::Level {
@@ -103,7 +114,7 @@ where
                 })
                 .ok();
 
-            let outcome = run_com_thread(&ctrl_rx, &cancelled, &emit);
+            let outcome = run_com_thread(&ctrl_rx, &cancelled, &mic_dead, &emit);
             meter_stop.store(true, Ordering::Relaxed);
             if let Some(handle) = meter {
                 let _ = handle.join();
@@ -113,15 +124,15 @@ where
             if cancelled.load(Ordering::SeqCst) {
                 return;
             }
-            match outcome {
-                Ok(()) => emit(VoiceEvent::Stopped),
-                Err(err) => {
-                    emit(VoiceEvent::Error {
-                        message: format!("{err:#}"),
-                    });
-                    emit(VoiceEvent::Stopped);
-                }
+            let failure = mic_error
+                .lock()
+                .unwrap()
+                .take()
+                .or_else(|| outcome.err().map(|err| format!("{err:#}")));
+            if let Some(message) = failure {
+                emit(VoiceEvent::Error { message });
             }
+            emit(VoiceEvent::Stopped);
         })
         .context("Couldn’t start Windows speech thread.")?;
 
@@ -131,6 +142,7 @@ where
 fn run_com_thread<F>(
     ctrl_rx: &mpsc::Receiver<Ctrl>,
     cancelled: &Arc<AtomicBool>,
+    mic_dead: &Arc<AtomicBool>,
     emit: &Arc<F>,
 ) -> Result<()>
 where
@@ -139,14 +151,19 @@ where
     let com_ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     let _guard = ComGuard(com_ok);
 
-    match try_winrt(ctrl_rx, cancelled, emit) {
+    match try_winrt(ctrl_rx, cancelled, mic_dead, emit) {
         Ok(WinRtStart::Completed) => Ok(()),
-        Ok(WinRtStart::Fallback) => run_sapi_inproc(ctrl_rx, cancelled, emit),
-        Err(err) => {
-            if cancelled.load(Ordering::SeqCst) {
+        Ok(WinRtStart::Fallback) => {
+            if mic_dead.load(Ordering::SeqCst) || cancelled.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            run_sapi_inproc(ctrl_rx, cancelled, emit).or(Err(err))
+            run_sapi_inproc(ctrl_rx, cancelled, mic_dead, emit)
+        }
+        Err(err) => {
+            if cancelled.load(Ordering::SeqCst) || mic_dead.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            run_sapi_inproc(ctrl_rx, cancelled, mic_dead, emit).or(Err(err))
         }
     }
 }
@@ -159,6 +176,7 @@ enum WinRtStart {
 fn try_winrt<F>(
     ctrl_rx: &mpsc::Receiver<Ctrl>,
     cancelled: &Arc<AtomicBool>,
+    mic_dead: &Arc<AtomicBool>,
     emit: &Arc<F>,
 ) -> Result<WinRtStart>
 where
@@ -293,7 +311,7 @@ where
     }
 
     loop {
-        if cancelled.load(Ordering::SeqCst) {
+        if cancelled.load(Ordering::SeqCst) || mic_dead.load(Ordering::SeqCst) {
             let _ = session.CancelAsync().and_then(|op| op.join());
             let _ = recognizer.Close();
             return Ok(WinRtStart::Completed);
@@ -403,6 +421,7 @@ unsafe fn release_event_payload(ev: &SPEVENT) {
 fn run_sapi_inproc<F>(
     ctrl_rx: &mpsc::Receiver<Ctrl>,
     cancelled: &Arc<AtomicBool>,
+    mic_dead: &Arc<AtomicBool>,
     emit: &Arc<F>,
 ) -> Result<()>
 where
@@ -440,7 +459,7 @@ where
     let mut finishing_since: Option<Instant> = None;
 
     loop {
-        if cancelled.load(Ordering::SeqCst) {
+        if cancelled.load(Ordering::SeqCst) || mic_dead.load(Ordering::SeqCst) {
             break;
         }
         match ctrl_rx.try_recv() {
