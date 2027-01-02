@@ -74,6 +74,8 @@ article.composing { overflow:hidden }
 article.composing header, article.composing > .scroll-area, article.composing .chat-only { display:none }
 article:not(.composing) .ask-only { display:none }
 article.composing form { margin:0; padding:14px 12px 11px; border:none; border-radius:inherit; background:none; display:flex; flex-direction:column; min-height:0; flex:1; cursor:move }
+article.composing form > .scroll-area { flex:0 0 auto }
+article.composing form > footer, article.composing #route, article.composing [role=alert] { flex:none }
 article.composing textarea { padding:0 6px; min-height:32px; max-height:138px; font-size:16px; line-height:23px }
 article.composing form footer { margin:8px 0 0; gap:6px }
 article.composing #tool, article.composing #project, article.composing #resume, article.composing #toScreen {
@@ -94,7 +96,7 @@ article.composing #route { font-size:12px; color:var(--soft); padding:7px 6px 0;
 article.composing [role=alert] { border-top:1px solid var(--line); margin:10px -12px 0; padding:10px 18px 2px; font-weight:550; color:#ddd }
 
 article.composing #picker, article.composing #toolPicker, article.composing #modelPicker {
-  position:static; width:auto; max-height:340px; border:none; border-top:1px solid var(--line);
+  position:static; flex:0 1 auto; min-height:0; overflow:hidden; width:auto; max-height:360px; border:none; border-top:1px solid var(--line);
   border-radius:0; box-shadow:none; background:none; margin:10px -12px -11px; padding:6px 0; cursor:default
 }
 article.composing #modelPicker::before { display:none }

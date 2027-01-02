@@ -137,6 +137,7 @@ const modelPicker = (() => {
     fast.hidden = !speed;
     fast.setAttribute("aria-checked",isFast(shown() || {options:{}}));
     fast.onclick = () => pick(entry,{serviceTier:isFast(shown()) ? "default" : "priority"});
+    window.onPickerToggle?.();
   }
 
   function note(text) {
@@ -189,6 +190,7 @@ const modelPicker = (() => {
     if (focused !== undefined) [...list.querySelectorAll("button")].find(b => b.dataset.model === focused)?.focus({preventScroll:true});
     resetScroll();
     draw();
+    window.onPickerToggle?.();
   }
 
   async function load() {

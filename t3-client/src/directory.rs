@@ -27,34 +27,34 @@ pub struct Directory {
     pub unavailable: bool,
 }
 
-/// Matches Z-ordered T3 window titles (e.g. `"ScreenAsk / ScreenAsk development"`) to a writable
-/// thread in `threads`, preferring the frontmost window and active (non-quiet) threads on ties.
+/// Matches Z-ordered T3 window titles (e.g. `"ScreenAsk / ScreenAsk development"`) to a unique
+/// writable thread in `threads`. Returns `None` when two equally active threads share the title.
 pub fn match_active_thread<'a>(threads: &'a [Thread], titles: &[String]) -> Option<&'a str> {
     for raw in titles {
         let title = strip_app_suffix(raw.trim());
         if title.is_empty() {
             continue;
         }
-        let mut best: Option<&Thread> = None;
-        for thread in threads {
-            let project = thread
-                .project
-                .as_ref()
-                .map_or("Scratch", |p| p.title.as_str());
-            let exact = title == format!("{project} / {}", thread.title)
-                || (thread.project.is_none() && title == thread.title);
-            if exact
-                && best.is_none_or(|prev| {
-                    (prev.quiet && !thread.quiet)
-                        || (prev.quiet == thread.quiet && thread.updated > prev.updated)
-                })
-            {
-                best = Some(thread);
-            }
+        let matches: Vec<&Thread> = threads
+            .iter()
+            .filter(|thread| {
+                let project = thread
+                    .project
+                    .as_ref()
+                    .map_or("Scratch", |p| p.title.as_str());
+                title == format!("{project} / {}", thread.title)
+                    || (thread.project.is_none() && title == thread.title)
+            })
+            .collect();
+        if matches.is_empty() {
+            continue;
         }
-        if let Some(found) = best {
-            return Some(&found.id);
+        let active: Vec<&Thread> = matches.iter().copied().filter(|t| !t.quiet).collect();
+        let pool = if active.is_empty() { &matches } else { &active };
+        if pool.len() == 1 {
+            return Some(&pool[0].id);
         }
+        return None;
     }
     None
 }
@@ -246,6 +246,15 @@ mod tests {
         );
         assert_eq!(
             match_active_thread(&threads, &["Unrelated / Window".into()]),
+            None
+        );
+        // Two active threads with the same project and title are ambiguous, so offer nothing.
+        let ambiguous = vec![
+            thread("a1", "Same title", None, "", false),
+            thread("a2", "Same title", None, "2027-01-02T11:00:00Z", false),
+        ];
+        assert_eq!(
+            match_active_thread(&ambiguous, &["Scratch / Same title".into()]),
             None
         );
     }

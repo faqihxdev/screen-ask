@@ -353,7 +353,7 @@ fn active_t3_titles() -> Vec<String> {
     }
 
     const UTF8: u32 = 0x0800_0100;
-    const OPTION_ALL: u32 = 0;
+    const OPTION_ON_SCREEN_ONLY: u32 = 1;
 
     unsafe fn cf_string(text: &str) -> *const c_void {
         unsafe {
@@ -385,7 +385,7 @@ fn active_t3_titles() -> Vec<String> {
 
     let mut titles = Vec::new();
     unsafe {
-        let list = CGWindowListCopyWindowInfo(OPTION_ALL, 0);
+        let list = CGWindowListCopyWindowInfo(OPTION_ON_SCREEN_ONLY, 0);
         if list.is_null() {
             return titles;
         }

@@ -36,6 +36,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 #[derive(Default)]
 struct State {
     active: AtomicBool,
+    asking: AtomicBool,
     refreshing: AtomicBool,
     reconnect: AtomicBool,
     frame: Mutex<Option<capture::Frozen>>,

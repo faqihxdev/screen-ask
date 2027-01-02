@@ -28,13 +28,19 @@ async stage => {
     if (stage === "ask") {
       expect("quick ask mode", card.classList.contains("composing") && !form.hidden && document.activeElement === box);
       expect("quick ask controls", $("#toScreen").offsetWidth > 0 && $("#tool").offsetWidth > 0);
+      type("What is 2+2?");
       routes.open();
+      await until("quick ask picker fit", () =>
+        box.getBoundingClientRect().bottom <= $("form > footer").getBoundingClientRect().top + 1);
       expect("quick ask current t3", [...document.querySelectorAll("#projects .group")].some(g => g.textContent === "Current in T3"));
       routes.close();
-      type("What is 2+2?");
       expect("quick ask send ready", !send.disabled);
       key("Enter");
       await until("morphed into chat", () => !card.classList.contains("composing") && /Quick answer: What is 2\+2\?/.test(last()?.textContent || "") && idle());
+      expect("morphed url and labels", !location.search && box.getAttribute("aria-label") === "Reply");
+      const reload = new KeyboardEvent("keydown", { key: "r", ctrlKey: true, bubbles: true, cancelable: true });
+      document.dispatchEvent(reload);
+      expect("ctrl+r prevented after morph", reload.defaultPrevented);
       expect("pin visible after morph", $("#pin").offsetWidth > 0 && $("#attachCapture").offsetWidth > 0);
       $("#pin").click();
       await until("pinned", () => $("#pin").getAttribute("aria-pressed") === "true");

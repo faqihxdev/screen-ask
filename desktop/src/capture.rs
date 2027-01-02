@@ -31,6 +31,8 @@ pub struct Frozen {
     attach: Option<(String, String)>,
     /// Pre-filled prompt text when pivoting from Quick Ask.
     draft: Option<String>,
+    /// Quick Ask window to restore if this capture fails or is cancelled.
+    from_ask: Option<String>,
 }
 
 pub struct Area {
@@ -52,18 +54,30 @@ pub struct Metadata {
 }
 
 pub fn start(app: &AppHandle) {
-    start_inner(app, None, None);
+    start_inner(app, None, None, None, false);
 }
 
-pub fn start_with_draft(app: &AppHandle, draft: Option<String>) {
-    start_inner(app, None, draft.filter(|s| !s.trim().is_empty()));
+pub fn start_from_ask(app: &AppHandle, ask_label: String, draft: Option<String>, borrowed: bool) {
+    start_inner(
+        app,
+        None,
+        draft.filter(|s| !s.trim().is_empty()),
+        Some(ask_label),
+        borrowed,
+    );
 }
 
 pub fn start_for_chat(app: &AppHandle, chat_label: String, title: String) {
-    start_inner(app, Some((chat_label, title)), None);
+    start_inner(app, Some((chat_label, title)), None, None, false);
 }
 
-fn start_inner(app: &AppHandle, attach: Option<(String, String)>, draft: Option<String>) {
+fn start_inner(
+    app: &AppHandle,
+    attach: Option<(String, String)>,
+    draft: Option<String>,
+    from_ask: Option<String>,
+    borrowed: bool,
+) {
     if app.state::<State>().active.swap(true, Ordering::SeqCst) {
         if let Some(window) = app.get_webview_window("capture") {
             let _ = window.set_focus();
@@ -76,6 +90,9 @@ fn start_inner(app: &AppHandle, attach: Option<(String, String)>, draft: Option<
         let card = settings.map(|s| Card::new(s, Client::paired()));
         let Some(card) = card.filter(|card| !card.is_empty() || attach.is_some()) else {
             finish(&app);
+            if let Some(label) = from_ask {
+                chat::restore_ask(&app, &label);
+            }
             if !t3 {
                 settings::open(&app);
             } else if app.get_webview_window("notice").is_none() {
@@ -88,11 +105,14 @@ fn start_inner(app: &AppHandle, attach: Option<(String, String)>, draft: Option<
         if popups(&app, false) {
             std::thread::sleep(std::time::Duration::from_millis(70));
         }
-        if begin(&app, card, attach, draft).is_err() {
+        if begin(&app, card, attach, draft, from_ask.clone(), borrowed).is_err() {
             if let Some(window) = app.get_webview_window("capture") {
                 let _ = window.destroy();
             }
             finish(&app);
+            if let Some(label) = from_ask {
+                chat::restore_ask(&app, &label);
+            }
             notice::show(
                 &app,
                 notice::Notice::plain(
@@ -130,8 +150,13 @@ fn finish(app: &AppHandle) {
     popups(app, true);
     chat::resume(app);
     notice::resume(app);
-    // After a capture is sent, its chat takes the keyboard.
-    if unsent.is_some_and(|frame| frame.borrowed) {
+    let Some(frame) = unsent else { return };
+    if let Some((chat_label, _)) = frame.attach {
+        chat::focus_chat(app, &chat_label);
+    } else if let Some(ask_label) = frame.from_ask {
+        chat::restore_ask(app, &ask_label);
+    } else if frame.borrowed {
+        // After a capture is sent, its chat takes the keyboard.
         focus::back(app);
     }
 }
@@ -155,6 +180,8 @@ fn begin(
     card: Card,
     attach: Option<(String, String)>,
     draft: Option<String>,
+    from_ask: Option<String>,
+    borrowed: bool,
 ) -> Result<()> {
     #[cfg(target_os = "macos")]
     permission()?;
@@ -177,7 +204,7 @@ fn begin(
     for p in frame.rgba.as_chunks_mut::<4>().0 {
         p[3] = 255;
     }
-    open_overlay_with(app, monitor, frame, card, attach, draft)
+    open_overlay_with(app, monitor, frame, card, attach, draft, from_ask, borrowed)
 }
 
 pub fn open_overlay(
@@ -186,9 +213,10 @@ pub fn open_overlay(
     frame: Frame,
     card: Card,
 ) -> Result<()> {
-    open_overlay_with(app, monitor, frame, card, None, None)
+    open_overlay_with(app, monitor, frame, card, None, None, None, false)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn open_overlay_with(
     app: &AppHandle,
     monitor: tauri::Monitor,
@@ -196,6 +224,8 @@ fn open_overlay_with(
     card: Card,
     attach: Option<(String, String)>,
     draft: Option<String>,
+    from_ask: Option<String>,
+    inherited_borrowed: bool,
 ) -> Result<()> {
     let display = Display {
         name: monitor.name().cloned(),
@@ -208,9 +238,10 @@ fn open_overlay_with(
         monitor: monitor.clone(),
         display,
         card,
-        borrowed: !focus::active(),
+        borrowed: inherited_borrowed || !focus::active(),
         attach,
         draft,
+        from_ask,
     });
     let window = crate::checkable(WebviewWindowBuilder::new(
         app,
@@ -564,6 +595,9 @@ pub async fn submit(
     let session = frozen.card.resolve(&app, target, &message)?;
     let frame = slot.take().ok_or("Capture closed.")?;
     drop(slot);
+    if let Some(ask_label) = frame.from_ask {
+        chat::discard_ask(&app, &ask_label);
+    }
     sessions::used(&app, tool, frame.card.default.clone());
     *state.last_area.lock().unwrap() = Some(Area {
         display: frame.display,

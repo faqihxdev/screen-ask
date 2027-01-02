@@ -410,6 +410,10 @@ surface.onlostpointercapture = e => {
 };
 document.onkeydown = e => {
   if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === "F5") {
+    e.preventDefault();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c" &&
       ready && rect && !gesture && !sending && picker.hidden && !openPicker()) {
     const el = document.activeElement;
@@ -420,10 +424,12 @@ document.onkeydown = e => {
       return;
     }
   }
-  if (!attachTitle && (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="r") {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="r") {
     e.preventDefault();
-    openPicker()?.close();
-    if (ready && rect && !e.repeat && !gesture && !sending && !document.body.classList.contains("clear")) routes.resumeLast();
+    if (!attachTitle) {
+      openPicker()?.close();
+      if (ready && rect && !e.repeat && !gesture && !sending && !document.body.classList.contains("clear")) routes.resumeLast();
+    }
     return;
   }
   if (!ready) {
@@ -497,6 +503,7 @@ async function copyCrop() {
       icon.innerHTML = '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>';
       label.textContent = "";
     }, 1300);
+    if (!document.body.classList.contains("clear")) promptBox.focus();
   } catch {
     const alert = $("[role=alert]");
     alert.hidden = false;

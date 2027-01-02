@@ -12,7 +12,7 @@ let composing = new URLSearchParams(location.search).get("mode") === "ask";
 window.ASK_MODE = composing;
 let ready = false, loaded = false, drawing = false, stale = false, pinned = true, saving;
 let picks = 0, unsent = 0, picking = Promise.resolve(), runs = null;
-let sendingAsk = false, hasPendingImage = false, pendingDrawn = false, resizing = 0;
+let sendingAsk = false, pendingImageRev = null, pendingReq = 0, resizing = 0;
 
 function openPicker() {
   return [toolPicker, modelPicker].find(p => p.visible());
@@ -24,18 +24,43 @@ window.onPickerToggle = () => {
   if (composing) requestAnimationFrame(fitAskHeight);
 };
 
+function naturalPickerHeight(el) {
+  if (!el || el.hidden || getComputedStyle(el).display === "none") return 0;
+  if (el.id === "picker") {
+    const searchH = $("#picker .search").offsetHeight;
+    const listH = Math.min(240, $("#projects").scrollHeight);
+    const emptyEl = $("#picker > p");
+    const emptyH = emptyEl.hidden ? 0 : emptyEl.offsetHeight;
+    const hintH = $("#pickerHint").offsetHeight;
+    return Math.min(360, searchH + listH + emptyH + hintH + 22);
+  }
+  if (el.id === "modelPicker") {
+    const searchH = $("#modelPicker .search").offsetHeight;
+    const listH = Math.min(192, $("#models").scrollHeight);
+    const settingsEl = $("#settings");
+    const settingsH = settingsEl.hidden ? 0 : settingsEl.scrollHeight;
+    return Math.min(360, searchH + listH + settingsH + 20);
+  }
+  return Math.min(360, el.scrollHeight + 16);
+}
+
 function fitAskHeight() {
   if (!composing) return;
   cancelAnimationFrame(resizing);
   resizing = requestAnimationFrame(() => {
     if (!composing) return;
-    // Measure natural height of the composer + any open inline picker without clipping.
-    let needed = 28; // top+bottom padding inside form
-    for (const child of form.children) {
-      if (child.hidden || getComputedStyle(child).display === "none") continue;
-      const style = getComputedStyle(child);
-      needed += child.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
-    }
+    const textH = Math.min(138, Math.max(32, box.scrollHeight));
+    const footerH = $("form > footer").offsetHeight + 8;
+    const routeEl = $("#route");
+    const routeH = routeEl.hidden ? 0 : routeEl.offsetHeight;
+    const alertEl = $("form [role=alert]");
+    const alertH = alertEl.hidden ? 0 : alertEl.offsetHeight + 10;
+    const pickerH = Math.max(
+      naturalPickerHeight(picker),
+      naturalPickerHeight($("#toolPicker")),
+      naturalPickerHeight($("#modelPicker")),
+    );
+    const needed = 25 + textH + footerH + routeH + alertH + (pickerH ? pickerH + 10 : 0);
     const target = Math.max(118, Math.min(540, Math.ceil(needed) + 26));
     invoke("ask_resize", { height: target }).catch(() => {});
   });
@@ -87,26 +112,36 @@ async function dispatch(command,args) {
   return invoke(command,args);
 }
 
-async function drawPendingImage(present) {
-  hasPendingImage = present;
-  pendingWrap.hidden = !present;
-  if (!present) {
-    pendingDrawn = false;
+async function drawPendingImage(rev) {
+  if (rev == null) {
+    pendingReq++;
+    pendingImageRev = null;
+    pendingWrap.hidden = true;
     pendingThumb.width = 0;
     return;
   }
-  if (pendingDrawn) return;
+  if (rev === pendingImageRev) return;
+  const req = ++pendingReq;
+  pendingImageRev = rev;
+  pendingWrap.hidden = false;
   try {
-    const bitmap = await createImageBitmap(new Blob([await invoke("chat_pending_image")]));
+    const raw = await invoke("chat_pending_image");
+    if (req !== pendingReq || pendingImageRev !== rev) return;
+    const bitmap = await createImageBitmap(new Blob([raw]));
+    if (req !== pendingReq || pendingImageRev !== rev) {
+      bitmap.close();
+      return;
+    }
     const scale = Math.min(1, 160 / bitmap.height);
     pendingThumb.width = Math.max(1, Math.round(bitmap.width * scale));
     pendingThumb.height = Math.max(1, Math.round(bitmap.height * scale));
     pendingThumb.getContext("2d").drawImage(bitmap, 0, 0, pendingThumb.width, pendingThumb.height);
     bitmap.close();
-    pendingDrawn = true;
   } catch {
+    if (req !== pendingReq) return;
     pendingWrap.hidden = true;
-    hasPendingImage = false;
+    pendingImageRev = null;
+    update();
   }
 }
 
@@ -143,9 +178,9 @@ function draw(chat) {
   form.hidden = !chat.converses;
   ready = chat.ready;
   attachButton.disabled = !ready;
-  box.placeholder = ready ? (chat.has_image ? "Add a note, or press Enter to send" : "Reply") : "Reply after this answer";
+  box.placeholder = ready ? (chat.image_rev != null ? "Add a note, or press Enter to send" : "Reply") : "Reply after this answer";
   if (!loaded) box.value = chat.draft;
-  drawPendingImage(Boolean(chat.has_image));
+  drawPendingImage(chat.image_rev ?? null);
   update();
 }
 
@@ -240,7 +275,7 @@ function update() {
     send.disabled = sendingAsk || !box.value.trim();
     fitAskHeight();
   } else {
-    send.disabled = !ready || (!box.value.trim() && !hasPendingImage);
+    send.disabled = !ready || (!box.value.trim() && pendingImageRev == null);
     if (pinned) toBottom();
   }
 }
@@ -271,8 +306,12 @@ async function submitAsk() {
       composing = false;
       window.ASK_MODE = false;
       sendingAsk = false;
+      history.replaceState(null, "", "chat.html");
       card.classList.remove("composing");
       box.value = "";
+      box.setAttribute("aria-label", "Reply");
+      send.setAttribute("aria-label", "Send reply");
+      send.title = "Send reply (Enter)";
       loaded = false;
       await window.refreshChat();
       loaded = true;
@@ -344,6 +383,10 @@ $("#toScreen").onclick = () => invoke("ask_to_capture", { draft: box.value }).ca
 
 document.onkeydown = e => {
   if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === "F5") {
+    e.preventDefault();
+    return;
+  }
   if (composing) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") {
       e.preventDefault();
@@ -359,6 +402,10 @@ document.onkeydown = e => {
     if (!picker.hidden) return routes.key(e);
     if (openPicker()) return openPicker().handle(e);
     if (e.key === "Escape" && !e.repeat) close();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "r") {
+    e.preventDefault();
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c" && !form.hidden && ready) {
@@ -390,6 +437,14 @@ for (const [name,x,y] of [["North",0,-1],["South",0,1],["West",-1,0],["East",1,0
     card.classList.add("composing");
     form.hidden = false;
     modelPicker.setMode("ask");
+    const refit = () => { if (composing) fitAskHeight(); };
+    const ro = new ResizeObserver(refit);
+    const mo = new MutationObserver(refit);
+    for (const el of [picker, $("#toolPicker"), $("#modelPicker"), $("#projects"), $("#models"), $("#settings")]) {
+      if (!el) continue;
+      ro.observe(el);
+      mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    }
     const { tools, tool, refresh } = await invoke("ask_metadata");
     toolPicker.load(tools, tool);
     await styled;
