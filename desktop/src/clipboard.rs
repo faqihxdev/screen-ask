@@ -7,7 +7,7 @@ pub fn write_image(frame: &Frame, png: &[u8]) -> Result<()> {
 }
 
 /// Encodes RGBA pixels as a bottom-up 32bpp BI_RGB Windows DIB (BITMAPINFOHEADER + BGRA).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn encode_dib(frame: &Frame) -> Vec<u8> {
     let pixel_bytes = frame.width as usize * frame.height as usize * 4;
     let mut out = Vec::with_capacity(40 + pixel_bytes);

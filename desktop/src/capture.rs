@@ -53,31 +53,41 @@ pub struct Metadata {
     attach_title: Option<String>,
 }
 
+#[derive(Default)]
+struct StartOptions {
+    attach: Option<(String, String)>,
+    draft: Option<String>,
+    from_ask: Option<String>,
+    borrowed: bool,
+}
+
 pub fn start(app: &AppHandle) {
-    start_inner(app, None, None, None, false);
+    start_inner(app, StartOptions::default());
 }
 
 pub fn start_from_ask(app: &AppHandle, ask_label: String, draft: Option<String>, borrowed: bool) {
     start_inner(
         app,
-        None,
-        draft.filter(|s| !s.trim().is_empty()),
-        Some(ask_label),
-        borrowed,
+        StartOptions {
+            draft: draft.filter(|s| !s.trim().is_empty()),
+            from_ask: Some(ask_label),
+            borrowed,
+            ..Default::default()
+        },
     );
 }
 
 pub fn start_for_chat(app: &AppHandle, chat_label: String, title: String) {
-    start_inner(app, Some((chat_label, title)), None, None, false);
+    start_inner(
+        app,
+        StartOptions {
+            attach: Some((chat_label, title)),
+            ..Default::default()
+        },
+    );
 }
 
-fn start_inner(
-    app: &AppHandle,
-    attach: Option<(String, String)>,
-    draft: Option<String>,
-    from_ask: Option<String>,
-    borrowed: bool,
-) {
+fn start_inner(app: &AppHandle, opts: StartOptions) {
     if app.state::<State>().active.swap(true, Ordering::SeqCst) {
         if let Some(window) = app.get_webview_window("capture") {
             let _ = window.set_focus();
@@ -88,9 +98,9 @@ fn start_inner(
         let settings = Settings::load().ok();
         let t3 = settings.as_ref().is_some_and(Settings::t3_enabled);
         let card = settings.map(|s| Card::new(s, Client::paired()));
-        let Some(card) = card.filter(|card| !card.is_empty() || attach.is_some()) else {
+        let Some(card) = card.filter(|card| !card.is_empty() || opts.attach.is_some()) else {
             finish(&app);
-            if let Some(label) = from_ask {
+            if let Some(label) = opts.from_ask {
                 chat::restore_ask(&app, &label);
             }
             if !t3 {
@@ -105,7 +115,8 @@ fn start_inner(
         if popups(&app, false) {
             std::thread::sleep(std::time::Duration::from_millis(70));
         }
-        if begin(&app, card, attach, draft, from_ask.clone(), borrowed).is_err() {
+        let from_ask = opts.from_ask.clone();
+        if begin(&app, card, opts).is_err() {
             if let Some(window) = app.get_webview_window("capture") {
                 let _ = window.destroy();
             }
@@ -175,14 +186,7 @@ fn permission() -> Result<()> {
     Ok(())
 }
 
-fn begin(
-    app: &AppHandle,
-    card: Card,
-    attach: Option<(String, String)>,
-    draft: Option<String>,
-    from_ask: Option<String>,
-    borrowed: bool,
-) -> Result<()> {
+fn begin(app: &AppHandle, card: Card, opts: StartOptions) -> Result<()> {
     #[cfg(target_os = "macos")]
     permission()?;
     let monitor = active_monitor(app)?;
@@ -204,7 +208,7 @@ fn begin(
     for p in frame.rgba.as_chunks_mut::<4>().0 {
         p[3] = 255;
     }
-    open_overlay_with(app, monitor, frame, card, attach, draft, from_ask, borrowed)
+    open_overlay_with(app, monitor, frame, card, opts)
 }
 
 pub fn open_overlay(
@@ -213,19 +217,15 @@ pub fn open_overlay(
     frame: Frame,
     card: Card,
 ) -> Result<()> {
-    open_overlay_with(app, monitor, frame, card, None, None, None, false)
+    open_overlay_with(app, monitor, frame, card, StartOptions::default())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn open_overlay_with(
     app: &AppHandle,
     monitor: tauri::Monitor,
     frame: Frame,
     card: Card,
-    attach: Option<(String, String)>,
-    draft: Option<String>,
-    from_ask: Option<String>,
-    inherited_borrowed: bool,
+    opts: StartOptions,
 ) -> Result<()> {
     let display = Display {
         name: monitor.name().cloned(),
@@ -238,10 +238,10 @@ fn open_overlay_with(
         monitor: monitor.clone(),
         display,
         card,
-        borrowed: inherited_borrowed || !focus::active(),
-        attach,
-        draft,
-        from_ask,
+        borrowed: opts.borrowed || !focus::active(),
+        attach: opts.attach,
+        draft: opts.draft,
+        from_ask: opts.from_ask,
     });
     let window = crate::checkable(WebviewWindowBuilder::new(
         app,
