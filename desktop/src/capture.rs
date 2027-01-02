@@ -281,6 +281,7 @@ fn open_overlay_with(
     let handle = app.clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
+            crate::voice::cancel_for(&handle, "capture");
             finish(&handle)
         }
     });
@@ -460,8 +461,9 @@ pub async fn reveal(
 }
 
 #[tauri::command]
-pub async fn cancel(window: WebviewWindow) {
+pub async fn cancel(app: AppHandle, window: WebviewWindow) {
     if window.label() == "capture" {
+        crate::voice::cancel_for(&app, "capture");
         let _ = window.destroy();
     }
 }
@@ -562,6 +564,7 @@ pub async fn submit(
     if window.label() != "capture" {
         return Err("Invalid window".into());
     }
+    crate::voice::cancel_for(&app, "capture");
     let state = app.state::<State>();
     let mut slot = state.frame.lock().unwrap();
     let frozen = slot.as_ref().ok_or("Capture closed.")?;

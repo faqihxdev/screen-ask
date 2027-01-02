@@ -1,6 +1,11 @@
 {
   "identifier": "chat",
-  "description": "Allow dragging and resizing a chat window",
+  "description": "Allow dragging, resizing, and voice events in a chat or Quick Ask window",
   "windows": ["chat-*"],
-  "permissions": ["core:window:allow-start-dragging", "core:window:allow-start-resize-dragging"]
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
 }

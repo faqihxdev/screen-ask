@@ -3,7 +3,10 @@ use agent_tools::Settings;
 use anyhow::Context;
 use std::{
     path::PathBuf,
-    sync::{Mutex, atomic::Ordering::Relaxed},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
 };
 use t3_client::Client;
 use tauri::{
@@ -23,6 +26,14 @@ const BUILT_IN: [(&str, &str, &str); 4] = [
     ("antigravity", "Antigravity", "https://antigravity.google/"),
 ];
 const WIDTH: f64 = 384.;
+const GEMINI_KEY_URL: &str = "https://aistudio.google.com/apikey";
+#[cfg(windows)]
+const SPEECH_PRIVACY_URL: &str = "ms-settings:privacy-speech";
+#[cfg(target_os = "macos")]
+const SPEECH_PRIVACY_URL: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition";
+
+static SAMPLE_AUTO_LISTEN: AtomicBool = AtomicBool::new(true);
 
 #[derive(serde::Serialize)]
 struct Tool {
@@ -51,16 +62,24 @@ pub struct View {
     login: bool,
     shortcut: Option<&'static str>,
     ask_shortcut: Option<&'static str>,
+    auto_listen: bool,
+    voice_key: bool,
+    voice_os: &'static str,
     problem: Option<Problem>,
 }
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Change {
-    Tool { id: String, on: bool },
+    Tool {
+        id: String,
+        on: bool,
+    },
     Default(String),
     Remove(PathBuf),
     Login(bool),
+    #[serde(rename = "auto_listen")]
+    AutoListen(bool),
 }
 
 /// Opens the window on a first run. T3 Code connects now if it already can.
@@ -201,21 +220,25 @@ fn view(app: &AppHandle, mut problem: Option<Problem>) -> View {
     }
     let state = app.state::<State>();
     let paired = Client::paired();
-    let (tools, folders) = match Settings::load() {
+    let (tools, folders, auto_listen) = match Settings::load() {
         Ok(settings) => {
             let mut installed = agent_tools::detect();
             if paired || Client::installed() {
                 installed.push(T3.into());
             }
             let on = enabled(&settings);
-            (rows(&settings, &on, &installed), settings.folders)
+            (
+                rows(&settings, &on, &installed),
+                settings.folders,
+                settings.voice.auto_listen,
+            )
         }
         Err(err) => {
             problem = Some(Problem {
                 area: "file",
                 text: format!("{err:#}"),
             });
-            Default::default()
+            (Vec::new(), Vec::new(), true)
         }
     };
     let connect = (!paired || state.reconnect.load(Relaxed)).then(|| {
@@ -240,6 +263,9 @@ fn view(app: &AppHandle, mut problem: Option<Problem>) -> View {
             .state::<menu::Controls>()
             .registered_ask
             .then_some(menu::ASK_SHORTCUT),
+        auto_listen,
+        voice_key: crate::voice::has_key(),
+        voice_os: crate::voice::engine_label(),
         problem,
     }
 }
@@ -259,6 +285,9 @@ fn sample() -> View {
         login: true,
         shortcut: Some(menu::SHORTCUT),
         ask_shortcut: Some(menu::ASK_SHORTCUT),
+        auto_listen: SAMPLE_AUTO_LISTEN.load(Relaxed),
+        voice_key: crate::voice::has_key(),
+        voice_os: crate::voice::engine_label(),
         problem: None,
     }
 }
@@ -322,6 +351,14 @@ pub async fn change_settings(
                 }),
             )
         }
+        Change::AutoListen(on) => {
+            if crate::smoke_test() {
+                SAMPLE_AUTO_LISTEN.store(on, Relaxed);
+                view(&app, None)
+            } else {
+                edit(&app, |s| s.voice.auto_listen = on)
+            }
+        }
     })
 }
 
@@ -364,6 +401,14 @@ pub async fn settings_action(
                 text: format!("{err:#}"),
             }),
         ));
+    } else if action == "gemini_key" {
+        if !crate::smoke_test() {
+            delivery::browse(GEMINI_KEY_URL);
+        }
+    } else if action == "speech_privacy" {
+        if !crate::smoke_test() {
+            delivery::browse(SPEECH_PRIVACY_URL);
+        }
     } else if let Some((_, _, link)) = BUILT_IN.iter().find(|(id, ..)| *id == action) {
         delivery::browse(link);
     }
@@ -437,11 +482,16 @@ pub async fn fit_settings(
     allowed(&window)?;
     let fitted = fit(&window, height);
     if crate::smoke_test() {
-        app.exit(if height > 400. && fitted.is_ok_and(|fits| fits) {
-            0
-        } else {
-            9
-        });
+        static CHECKED: AtomicBool = AtomicBool::new(false);
+        if !CHECKED.swap(true, Relaxed) {
+            if !(height > 400. && fitted.is_ok_and(|fits| fits)) {
+                app.exit(9);
+                return Ok(());
+            }
+            window
+                .eval(include_str!("check_settings.js"))
+                .map_err(|e| e.to_string())?;
+        }
         return Ok(());
     }
     if !window.is_visible().unwrap_or(false) {

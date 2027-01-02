@@ -12,6 +12,25 @@ const edits = [];
 let ready = false, restoreTimer, copyTimer, press;
 let lastArea = null, inkEditedLast = false, initialDraft = null, attachTitle = null;
 let frameWidth, frameHeight;
+
+const voice = createVoice({
+  textarea: promptBox,
+  micButton: $("#mic"),
+  meter: $("#voiceMeter"),
+  sendWrap: $(".send-wrap"),
+  errorEl: $("#voiceError"),
+  isAutoSendMode: () => false,
+  canStart: () => ready && !!rect && !form.hidden && !sending,
+  onTextChange: () => {
+    inkEditedLast = false;
+    $("[role=alert]").hidden = true;
+    updateSendState();
+    promptBox.style.height = "auto";
+    promptBox.style.height = px(promptBox.scrollHeight);
+    resetPromptScrollbar();
+    layout();
+  },
+});
 const sx = () => width / frameWidth, sy = () => height / frameHeight;
 const whole = () => rect && rect.w === frameWidth && rect.h === frameHeight;
 function bounds() {
@@ -300,7 +319,10 @@ for (const id of ["pen","arrow","redact"]) $("#"+id).onclick = () => {
 };
 $("#undo").onclick = undo;
 $("#copy").onclick = () => copyCrop();
-$("#close").onclick = () => invoke("cancel");
+$("#close").onclick = () => {
+  voice.cancel();
+  invoke("cancel");
+};
 function point(e) {
   return [(e.clientX-rect.x)*sx(), (e.clientY-rect.y)*sy()];
 }
@@ -453,6 +475,7 @@ document.onkeydown = e => {
   if (e.key === "Escape") {
     if (e.repeat) return;
     if (gesture) return abortGesture();
+    if (voice.handleEscape()) { e.preventDefault(); return; }
     return tool ? leaveTool() : $("#close").click();
   }
   if (gesture) return;
@@ -522,6 +545,7 @@ promptBox.oninput = () => {
 };
 form.onsubmit = e => { e.preventDefault(); submit(); };
 async function submit() {
+  voice.cancel();
   const message = promptBox.value.trim();
   if (!ready || sending || (!attachTitle && !message) || !rect || gesture) return;
   $("[role=alert]").hidden = true;
@@ -612,6 +636,7 @@ async function initialize() {
   canvas.style.width = px(frameWidth);
   canvas.style.height = px(frameHeight);
   ready = true;
+  await voice.ready;
   const screenBounds = canvas.getBoundingClientRect();
   await invoke("reveal", {loaded:true,viewport:[screenBounds.x,screenBounds.y,screenBounds.width,screenBounds.height,devicePixelRatio]});
   if (!attachTitle) {

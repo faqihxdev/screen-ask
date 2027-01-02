@@ -21,6 +21,25 @@
       <div class="row"><span class="name" title="Where your tools can work">Folders</span><button id="add" class="small" aria-label="Add folder">Add</button></div>
       <div id="paths"></div>
     </section>
+    <section id="voice" class="group" aria-label="Voice">
+      <label class="row"><span class="name">Auto-listen in Quick Ask</span><input id="autoListen" type="checkbox" role="switch"></label>
+      <div class="row" id="voiceKeyRow">
+        <span class="name key-label"><span>Gemini API key</span><small id="voiceKeyState"></small></span>
+        <button id="voiceKeyEdit" class="small" type="button">Paste</button>
+        <button id="voiceKeyClear" class="small" type="button" hidden>Clear</button>
+      </div>
+      <form id="voiceKeyForm" class="key-editor" hidden>
+        <input id="voiceKeyInput" type="password" placeholder="Paste Gemini API key" aria-label="Gemini API key" autocomplete="off" spellcheck="false">
+        <button id="voiceKeySave" class="small primary" type="submit">Save</button>
+        <button id="voiceGetKey" class="link inline-link" type="button">Get key</button>
+      </form>
+      <p id="voiceProblem" role="alert" hidden></p>
+      <div class="voice-note">
+        <small id="voiceNote"></small>
+        <button id="speechPrivacy" class="link inline-link" type="button">Speech privacy</button>
+        <button id="voiceGetKeyNote" class="link inline-link" type="button">Get key</button>
+      </div>
+    </section>
     <section class="group" aria-label="App">
       <div class="row"><span class="name">Capture</span><span id="shortcut"></span></div>
       <div class="row"><span class="name">Quick Ask</span><span id="askShortcut"></span></div>

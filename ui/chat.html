@@ -5,6 +5,7 @@
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="markdown.css">
 <link rel="stylesheet" href="model.css">
+<link rel="stylesheet" href="voice.css">
 <link rel="stylesheet" href="chat.css">
 <script defer src="common.js"></script>
 <script defer src="markdown.js"></script>
@@ -13,6 +14,7 @@
 <script defer src="logos.js"></script>
 <script defer src="model.js"></script>
 <script defer src="tools.js"></script>
+<script defer src="voice.js"></script>
 <script defer src="chat.js"></script>
 <body>
 <article class="panel" aria-labelledby="title">
@@ -35,6 +37,7 @@
       <button id="clearAttachment" type="button" aria-label="Remove screenshot" title="Remove screenshot"><svg><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </div>
     <div class="scroll-area"><textarea rows="1" aria-label="Reply" title="Enter to send · Shift + Enter for newline" spellcheck="true"></textarea></div>
+    <div id="voiceError" class="voice-error" role="status" hidden></div>
     <footer>
       <button id="tool" class="ask-only" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="toolPicker" aria-keyshortcuts="Control+t Meta+t" hidden>
         <span></span><svg class="chevron"><path d="m7 10 5 5 5-5"/></svg>
@@ -48,8 +51,13 @@
       <button id="toScreen" class="ask-only" type="button" title="Capture part of your screen"><svg><path d="M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3M4 16v3a1 1 0 0 0 1 1h3m8 0h3a1 1 0 0 0 1-1v-3"/></svg><span>Screen</span></button>
       <button id="attachCapture" class="chat-only" type="button" aria-label="Capture screen into this chat" title="Capture screen into this chat (Ctrl or ⌘ Shift C)"><svg><path d="M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3M4 16v3a1 1 0 0 0 1 1h3m8 0h3a1 1 0 0 0 1-1v-3M12 9v6M9 12h6"/></svg></button>
       <span class="spring"></span>
+      <div id="voiceMeter" class="voice-meter" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <button id="mic" type="button" aria-pressed="false" aria-label="Voice input" title="Voice input"><svg><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></button>
       <button id="model" type="button"></button>
-      <button id="send" class="primary" disabled aria-label="Send reply"><svg><path d="M12 20V4M5 11l7-7 7 7"/></svg></button>
+      <span class="send-wrap">
+        <svg class="send-ring" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="11"/></svg>
+        <button id="send" class="primary" disabled aria-label="Send reply"><svg><path d="M12 20V4M5 11l7-7 7 7"/></svg></button>
+      </span>
     </footer>
     <div id="route" class="ask-only" role="status" hidden></div>
     <div id="picker" class="ask-only" role="dialog" aria-label="Choose destination" hidden>
